@@ -14,20 +14,23 @@ struct CoverImage: View {
     @State private var failed = false
 
     var body: some View {
-        ZStack {
-            Rectangle().fill(Theme.paperRaised)
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
-            } else {
-                Image(systemName: "opticaldisc")
-                    .font(.system(size: 28, weight: .ultraLight))
-                    .foregroundStyle(Theme.rule)
+        Rectangle()
+            .fill(Theme.paperRaised)
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                // Non-square scans (CD cases, photos) are cropped to the square, never stretched.
+                if let image {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .scaledToFill()
+                } else {
+                    Image(systemName: "opticaldisc")
+                        .font(.system(size: 28, weight: .ultraLight))
+                        .foregroundStyle(Theme.rule)
+                }
             }
-        }
-        .aspectRatio(1, contentMode: .fit)
+            .clipped()
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Theme.ink.opacity(0.06)))
         .shadow(color: .black.opacity(shadow ? 0.18 : 0), radius: 4, y: 2)
