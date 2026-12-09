@@ -61,6 +61,24 @@ public actor DiscogsClient {
         try await get("/oauth/identity")
     }
 
+    /// One page of the whole collection (folder 0 = All), 100 copies per page.
+    public func collectionPage(username: String, page: Int) async throws -> CollectionPage {
+        try await get("/users/\(username)/collection/folders/0/releases", query: [
+            URLQueryItem(name: "per_page", value: "100"),
+            URLQueryItem(name: "page", value: String(page)),
+        ])
+    }
+
+    /// The collection's custom notes fields (where "Digitized" lives).
+    public func fields(username: String) async throws -> [CollectionField] {
+        let response: FieldsResponse = try await get("/users/\(username)/collection/fields")
+        return response.fields
+    }
+
+    public func release(id: Int) async throws -> DiscogsRelease {
+        try await get("/releases/\(id)")
+    }
+
     // MARK: Plumbing
 
     public func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {

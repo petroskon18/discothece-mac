@@ -7,7 +7,10 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            Form { DiscogsAccountForm() }
+            Form {
+                Section { DiscogsAccountForm() }
+                Section("Digitized field") { DigitizedFieldForm() }
+            }
                 .formStyle(.grouped)
                 .tabItem { Label("Discogs", systemImage: "person.crop.circle") }
             Form { AudioInputForm() }

@@ -300,3 +300,61 @@ struct ExportSettingsForm: View {
         }
     }
 }
+
+// MARK: - Digitized field
+
+/// Brief §6.1: find the collection notes field that records when a record was digitized. The
+/// Discogs API can't create fields, so if it's missing, explain how to add it on the website.
+struct DigitizedFieldForm: View {
+    @Environment(AppModel.self) private var model
+    @AppStorage(SettingsKey.digitizedFieldName) private var fieldName = SettingsDefault.digitizedFieldName
+
+    var body: some View {
+        let library = model.library
+        if library.snapshot == nil {
+            Text("Sign in first: the field is checked when your collection comes in.")
+                .foregroundStyle(.secondary)
+        } else {
+            switch library.digitizedField {
+            case let .found(field):
+                LabeledContent("Field") {
+                    HStack {
+                        Text("“\(field.name.trimmingCharacters(in: .whitespaces))”").font(Theme.mono(13))
+                        Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.brass)
+                            .accessibilityLabel("Found")
+                    }
+                }
+                Text("After each export, Discothēcē writes the date into this field on Discogs. Nothing else in your collection is changed.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case let .wrongType(field):
+                Label("“\(field.name)” is a dropdown field. It needs to be a text field to hold a date.", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(Theme.accentText)
+                instructions
+            case .missing:
+                Label("Your collection has no field called “\(fieldName)” yet.", systemImage: "info.circle")
+                instructions
+            }
+            HStack {
+                Spacer()
+                if library.isCheckingField { ProgressView().controlSize(.small) }
+                Button("Check again") { Task { await model.recheckDigitizedField() } }
+                    .disabled(library.isCheckingField)
+            }
+        }
+    }
+
+    private var instructions: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Discogs only lets you add it on the website:")
+            Text("1. On discogs.com, open your **Collection**.")
+            Text("2. Open **Settings** (the gear) → **Customize Collection Fields**, or *Notes fields*.")
+            Text("3. Add a field of type **Text**, named **\(fieldName)**, and save.")
+            Text("4. Come back here and press **Check again**.")
+            Link("Open my collection on Discogs", destination: URL(string: "https://www.discogs.com/my")!)
+                .foregroundStyle(Theme.accentText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}

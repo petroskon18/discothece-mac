@@ -1,8 +1,7 @@
 import DiscotheceCore
 import SwiftUI
 
-/// First-run setup: Discogs account, FFmpeg, audio input. (The Discogs "Digitized" field check
-/// joins in Milestone 2, with the library.)
+/// First-run setup: Discogs account, FFmpeg, the Digitized field, audio input.
 struct SetupView: View {
     @Environment(AppModel.self) private var model
 
@@ -12,7 +11,8 @@ struct SetupView: View {
                 header
                 step(1, "Your Discogs account", done: isSignedIn) { DiscogsAccountForm() }
                 step(2, "FFmpeg", done: hasTools) { FFmpegStatusView() }
-                step(3, "Audio input", done: model.selectedDevice != nil && model.selectedDevice!.inputChannels >= 2) {
+                step(3, "Digitized field", done: model.library.digitizedFieldId != nil) { DigitizedFieldForm() }
+                step(4, "Audio input", done: model.selectedDevice != nil && model.selectedDevice!.inputChannels >= 2) {
                     AudioInputForm()
                 }
             }
@@ -30,7 +30,7 @@ struct SetupView: View {
                 .font(Theme.serif(34))
                 .foregroundStyle(Theme.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text("three things, then your records")
+            Text("four things, then your records")
                 .font(Theme.mono(13))
                 .foregroundStyle(Theme.inkSoft)
         }

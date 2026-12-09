@@ -50,6 +50,10 @@ final class AppModel {
     private(set) var micPermission: InputMonitor.Permission = InputMonitor.permission
     let monitor = InputMonitor()
 
+    // MARK: Library
+
+    let library = LibraryModel()
+
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private var deviceObserver: DeviceListObserver?
 
@@ -62,13 +66,15 @@ final class AppModel {
             account = .signedIn(username: username)
         }
         refreshDevices()
+        let name = username
+        Task { await library.loadCache(username: name) }
         deviceObserver = AudioDeviceCatalog.observeDeviceList { [weak self] in
             MainActor.assumeIsolated { self?.refreshDevices() }
         }
     }
 
     var isSetUp: Bool {
-        if case .signedIn = account, case .found = tools, selectedDevice != nil { return true }
+        if case .signedIn = account, case .found = tools, selectedDevice != nil, library.digitizedFieldId != nil { return true }
         return false
     }
 
@@ -94,9 +100,15 @@ final class AppModel {
             if !username.isEmpty, username.caseInsensitiveCompare(me.username) != .orderedSame {
                 tokens.delete(for: username)
             }
+            let changedUser = username.caseInsensitiveCompare(me.username) != .orderedSame
             username = me.username
             defaults.set(me.username, forKey: SettingsKey.discogsUsername)
             account = .signedIn(username: me.username)
+            if changedUser { library.clear() }
+            await library.loadCache(username: me.username)
+            if library.snapshot == nil {
+                await library.refresh(client: client, username: me.username)
+            }
         } catch {
             account = .failed(error.localizedDescription)
         }
@@ -118,6 +130,25 @@ final class AppModel {
     func signOut() {
         if !username.isEmpty { tokens.delete(for: username) }
         account = .signedOut
+    }
+
+    /// Re-syncs the whole collection with Discogs.
+    func refreshLibrary() async {
+        do {
+            guard let client = try discogsClient() else { return }
+            await library.refresh(client: client, username: username)
+        } catch {
+            account = .failed(error.localizedDescription)
+        }
+    }
+
+    func recheckDigitizedField() async {
+        do {
+            guard let client = try discogsClient() else { return }
+            await library.recheckDigitizedField(client: client)
+        } catch {
+            account = .failed(error.localizedDescription)
+        }
     }
 
     /// A client using the saved token. Throws if the Keychain won't hand the token over.
