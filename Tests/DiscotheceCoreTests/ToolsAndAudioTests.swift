@@ -95,6 +95,24 @@ import Testing
         #expect(dev(5).channelPairs == [0, 2])
     }
 
+    @Test func locatesChannelsAcrossBuffers() {
+        // One stereo buffer: channels 0, 1.
+        #expect(ChannelLocator.locate(channel: 1, channelsPerBuffer: [2]) == ChannelLocator(buffer: 0, offset: 1, stride: 2))
+        // Interface exposing a stereo stream then a 4-channel stream: channel 3 is the 2nd of buffer 1.
+        #expect(ChannelLocator.locate(channel: 3, channelsPerBuffer: [2, 4]) == ChannelLocator(buffer: 1, offset: 1, stride: 4))
+        // Mono non-interleaved buffers.
+        #expect(ChannelLocator.locate(channel: 1, channelsPerBuffer: [1, 1]) == ChannelLocator(buffer: 1, offset: 0, stride: 1))
+        #expect(ChannelLocator.locate(channel: 2, channelsPerBuffer: [2]) == nil)
+    }
+
+    @Test func peakOfInterleavedChannelUsesStride() {
+        let interleaved: [Float] = [0.1, -0.9, 0.2, 0.3, -0.4, 0.5]   // L R L R L R
+        interleaved.withUnsafeBufferPointer { p in
+            #expect(LevelMath.peak(p.baseAddress!, count: 3, stride: 2) == 0.4)
+            #expect(LevelMath.peak(p.baseAddress! + 1, count: 3, stride: 2) == 0.9)
+        }
+    }
+
     @Test func listingDevicesDoesNotCrash() {
         // Real hardware: whatever is plugged in. Every listed device must have input channels.
         for device in AudioDeviceCatalog.inputDevices() {

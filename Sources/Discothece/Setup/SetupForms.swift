@@ -266,7 +266,7 @@ struct ExportSettingsForm: View {
         Section("iPod copy") {
             Stepper(value: $loudness, in: -23...(-12), step: 1) {
                 LabeledContent("Loudness target") {
-                    Text("\(Int(loudness)) LUFS").font(Theme.mono(12))
+                    Text("\(Int(loudness)) LUFS".replacingOccurrences(of: "-", with: "−")).font(Theme.mono(12))
                 }
             }
             Text("One fixed gain for the whole album, never past −1 dBTP. No compression or limiting. The lossless master is never changed.")

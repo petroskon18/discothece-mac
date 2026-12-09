@@ -23,8 +23,9 @@ struct LevelMeterView: View {
                     Spacer()
                     Button("Reset", action: onResetClip)
                         .controlSize(.small)
+                        .accessibilityLabel("Reset clipping warning")
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
             }
         }
     }
