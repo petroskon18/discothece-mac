@@ -2,7 +2,10 @@
 # Builds Discothēcē.app into build/.
 #   scripts/bundle.sh            debug build for this Mac's architecture
 #   scripts/bundle.sh release    universal (arm64 + x86_64) release build
-# Signs ad hoc with the hardened runtime unless SIGN_IDENTITY is set (e.g. "Developer ID Application: …").
+# Signing (hardened runtime): $SIGN_IDENTITY if set (e.g. "Developer ID Application: …"), else the
+# local "Discothece Development" certificate if you made one (scripts/make-dev-cert.sh), else ad hoc.
+# With ad hoc signing macOS treats every build as a new app: audio access and the Keychain token
+# have to be allowed again after each rebuild.
 set -euo pipefail
 cd "${0:A:h}/.."
 source scripts/env.sh
@@ -46,8 +49,12 @@ cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cp Resources/Fonts/*.ttf "$app/Contents/Resources/Fonts/"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 
+identity=${SIGN_IDENTITY:-}
+if [[ -z $identity ]] && security find-certificate -c "Discothece Development" >/dev/null 2>&1; then
+  identity="Discothece Development"
+fi
 codesign --force --options runtime --timestamp=none \
   --entitlements Resources/Discothece.entitlements \
-  --sign "${SIGN_IDENTITY:--}" "$app"
+  --sign "${identity:--}" "$app"
 codesign --verify --strict "$app"
-echo "Built $app ($config, $version)"
+echo "Built $app ($config, $version, signed: ${identity:-ad hoc})"
