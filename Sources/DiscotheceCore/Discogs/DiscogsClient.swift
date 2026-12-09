@@ -1,0 +1,141 @@
+import Foundation
+
+public struct DiscogsIdentity: Decodable, Sendable, Equatable {
+    public let id: Int
+    public let username: String
+}
+
+public enum DiscogsError: Error, Equatable, LocalizedError {
+    /// 401: the token is wrong or was revoked.
+    case unauthorized
+    /// 429 more times than we are willing to wait for.
+    case rateLimited
+    case http(status: Int, message: String?)
+    case network(String)
+    case decoding(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unauthorized:
+            return String(localized: "Discogs didn't accept the token. Check that you copied all of it, or generate a new one.")
+        case .rateLimited:
+            return String(localized: "Discogs is asking us to slow down. Try again in a minute.")
+        case let .http(status, message):
+            return message.map { "Discogs: \($0) (\(status))" } ?? String(localized: "Discogs answered with error \(status).")
+        case let .network(message):
+            return String(localized: "Couldn't reach Discogs: \(message)")
+        case .decoding:
+            return String(localized: "Discogs sent an answer the app couldn't read.")
+        }
+    }
+}
+
+/// Talks to `https://api.discogs.com` with a personal access token.
+///
+/// Every request goes through the shared `RateLimiter`, carries the app's User-Agent, and
+/// carries the token only when the host is `api.discogs.com` (so cover image hosts never see it).
+public actor DiscogsClient {
+    public static let baseURL = URL(string: "https://api.discogs.com")!
+    public static let apiHost = "api.discogs.com"
+
+    public static var userAgent: String {
+        "Discothece-Mac/\(AppInfo.version) +\(AppInfo.repositoryURL)"
+    }
+
+    private let token: String?
+    private let session: URLSession
+    private let limiter: RateLimiter
+    private let maxRetries: Int
+
+    public init(token: String?, session: URLSession = .shared, limiter: RateLimiter, maxRetries: Int = 4) {
+        self.token = token
+        self.session = session
+        self.limiter = limiter
+        self.maxRetries = maxRetries
+    }
+
+    // MARK: Endpoints
+
+    /// `GET /oauth/identity`: checks the token and returns the account's username.
+    public func identity() async throws -> DiscogsIdentity {
+        try await get("/oauth/identity")
+    }
+
+    // MARK: Plumbing
+
+    public func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+        let request = Self.makeRequest(method: "GET", path: path, query: query, token: token)
+        let (data, _) = try await send(request)
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw DiscogsError.decoding(String(describing: error))
+        }
+    }
+
+    /// Builds a request with the headers Discogs requires.
+    public static func makeRequest(
+        method: String,
+        path: String,
+        query: [URLQueryItem] = [],
+        token: String?,
+        jsonBody: [String: String]? = nil
+    ) -> URLRequest {
+        var components = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        if !query.isEmpty { components.queryItems = query }
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = method
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/vnd.discogs.v2.discogs+json", forHTTPHeaderField: "Accept")
+        if let token, !token.isEmpty, components.host == apiHost {
+            request.setValue("Discogs token=\(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let jsonBody {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: jsonBody)
+        }
+        return request
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        var attempts = 0
+        while true {
+            try await limiter.acquire()
+            let data: Data
+            let response: URLResponse
+            do {
+                (data, response) = try await session.data(for: request)
+            } catch {
+                throw DiscogsError.network(error.localizedDescription)
+            }
+            guard let http = response as? HTTPURLResponse else {
+                throw DiscogsError.network("no HTTP response")
+            }
+            if http.statusCode == 429 {
+                attempts += 1
+                let retryAfter = http.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
+                await limiter.onTooManyRequests(retryAfter: retryAfter)
+                if attempts > maxRetries { throw DiscogsError.rateLimited }
+                continue
+            }
+            await limiter.onResponse(
+                limit: http.value(forHTTPHeaderField: "X-Discogs-Ratelimit").flatMap(Int.init),
+                used: http.value(forHTTPHeaderField: "X-Discogs-Ratelimit-Used").flatMap(Int.init),
+                remaining: http.value(forHTTPHeaderField: "X-Discogs-Ratelimit-Remaining").flatMap(Int.init)
+            )
+            switch http.statusCode {
+            case 200..<300:
+                return (data, http)
+            case 401:
+                throw DiscogsError.unauthorized
+            default:
+                let message = (try? JSONDecoder().decode(DiscogsMessage.self, from: data))?.message
+                throw DiscogsError.http(status: http.statusCode, message: message)
+            }
+        }
+    }
+}
+
+private struct DiscogsMessage: Decodable {
+    let message: String
+}
