@@ -4,8 +4,16 @@ import Security
 /// Keeps the Discogs personal access token in the login Keychain, one item per Discogs username.
 /// The token is never written to UserDefaults or to a file.
 public struct TokenStore: Sendable {
-    public enum StoreError: Error, Equatable {
+    public enum StoreError: Error, Equatable, LocalizedError {
         case keychain(OSStatus)
+
+        public var errorDescription: String? {
+            switch self {
+            case let .keychain(status):
+                let reason = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
+                return String(localized: "Couldn't read the Discogs token from the Keychain (\(reason)). If macOS asked for access, allow it and check again; otherwise remove the token and paste it again.")
+            }
+        }
     }
 
     public let service: String
@@ -14,14 +22,26 @@ public struct TokenStore: Sendable {
         self.service = service
     }
 
-    public func token(for username: String) -> String? {
+    /// The saved token, or nil if there is none. Throws if one exists but can't be read
+    /// (e.g. macOS denied access because the app's signature changed since it was saved).
+    public func token(for username: String) throws -> String? {
         var query = baseQuery(username)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw StoreError.keychain(status) }
         return String(data: data, encoding: .utf8)
+    }
+
+    /// Whether a token is saved, without reading it (never triggers a Keychain access prompt).
+    public func hasToken(for username: String) -> Bool {
+        var query = baseQuery(username)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
     }
 
     public func save(_ token: String, for username: String) throws {

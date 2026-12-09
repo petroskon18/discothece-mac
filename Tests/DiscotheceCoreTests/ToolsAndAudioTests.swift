@@ -136,3 +136,19 @@ import Testing
         #expect(defaults.integer(forKey: SettingsKey.keepRawTakesDays) == 30)
     }
 }
+
+@Suite struct TokenStoreTests {
+    @Test func roundTripAndDelete() throws {
+        // A throwaway service name, so the real token is never touched.
+        let store = TokenStore(service: "app.discothece.mac.tests.\(UUID().uuidString)")
+        defer { store.delete(for: "Someone") }
+        #expect(try store.token(for: "someone") == nil)
+        #expect(!store.hasToken(for: "someone"))
+        try store.save("first", for: "Someone")
+        try store.save("second", for: "someone")          // usernames are case-insensitive; update in place
+        #expect(store.hasToken(for: "SOMEONE"))
+        #expect(try store.token(for: "someone") == "second")
+        store.delete(for: "someone")
+        #expect(try store.token(for: "someone") == nil)
+    }
+}

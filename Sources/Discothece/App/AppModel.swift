@@ -58,7 +58,7 @@ final class AppModel {
         username = defaults.string(forKey: SettingsKey.discogsUsername) ?? ""
         selectedDeviceUID = defaults.string(forKey: SettingsKey.inputDeviceUID)
         firstChannel = defaults.integer(forKey: SettingsKey.inputFirstChannel)
-        if !username.isEmpty, tokens.token(for: username) != nil {
+        if !username.isEmpty, tokens.hasToken(for: username) {
             account = .signedIn(username: username)
         }
         refreshDevices()
@@ -104,11 +104,15 @@ final class AppModel {
 
     /// Re-checks the saved token (e.g. after it was revoked on discogs.com).
     func recheckAccount() async {
-        guard !username.isEmpty, let token = tokens.token(for: username) else {
-            account = .signedOut
-            return
+        do {
+            guard !username.isEmpty, let token = try tokens.token(for: username) else {
+                account = .signedOut
+                return
+            }
+            await signIn(username: username, token: token)
+        } catch {
+            account = .failed(error.localizedDescription)
         }
-        await signIn(username: username, token: token)
     }
 
     func signOut() {
@@ -116,8 +120,9 @@ final class AppModel {
         account = .signedOut
     }
 
-    func discogsClient() -> DiscogsClient? {
-        guard !username.isEmpty, let token = tokens.token(for: username) else { return nil }
+    /// A client using the saved token. Throws if the Keychain won't hand the token over.
+    func discogsClient() throws -> DiscogsClient? {
+        guard !username.isEmpty, let token = try tokens.token(for: username) else { return nil }
         return DiscogsClient(token: token, limiter: limiter)
     }
 
