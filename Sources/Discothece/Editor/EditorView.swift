@@ -8,6 +8,7 @@ struct EditorView: View {
     let recording: RecordingModel
     @State private var player = PreviewPlayer()
     @State private var zoom: Double = 1
+    @State private var showExport = false
     @AppStorage(SettingsKey.keepRunoutGroove) private var keepRunout = SettingsDefault.keepRunoutGroove
 
     var body: some View {
@@ -28,6 +29,9 @@ struct EditorView: View {
         .task { await recording.prepareEditor() }
         .onChange(of: keepRunout) { _, _ in recording.keepRunoutChanged() }
         .onDisappear { player.stop() }
+        .sheet(isPresented: $showExport) {
+            ExportSheet(recording: recording)
+        }
     }
 
     private var header: some View {
@@ -73,9 +77,8 @@ struct EditorView: View {
             HStack(spacing: 8) {
                 DigitizedSeal(size: 15)
                 Text("Ready for export").font(.system(size: 13, weight: .semibold))
-                Button("Export…") {}
-                    .disabled(true)
-                    .help("Export arrives in the next build.")
+                Button("Export…") { showExport = true }
+                    .keyboardShortcut("e", modifiers: .command)
             }
         } else if !open.isEmpty, recording.session.edits != nil {
             Label(open.count == 1 ? String(localized: "1 side needs attention") : String(localized: "\(open.count) sides need attention"),

@@ -343,6 +343,85 @@ final class RecordingModel {
         session.take(for: side.id).map { store.url($0.audioFile, in: session) }
     }
 
+    // MARK: Export
+
+    enum ExportState: Equatable {
+        case idle
+        case running(ExportProgress)
+        case done(ExportRecord)
+        case failed(String)
+    }
+
+    private(set) var exportState: ExportState = .idle
+    @ObservationIgnored private var exportTask: Task<Void, Never>?
+
+    var isExporting: Bool {
+        if case .running = exportState { return true }
+        return false
+    }
+
+    static func exportOptions() -> ExportOptions {
+        let d = UserDefaults.standard
+        let folder = d.string(forKey: SettingsKey.outputFolderPath) ?? SettingsDefault.outputFolder.path
+        return ExportOptions(outputFolder: URL(fileURLWithPath: folder, isDirectory: true),
+                             makeMaster: d.bool(forKey: SettingsKey.makeLosslessMaster),
+                             loudnessTarget: d.double(forKey: SettingsKey.loudnessTargetLUFS),
+                             truePeakCeiling: SettingsDefault.truePeakCeiling)
+    }
+
+    func exportPlan(release: DiscogsRelease?) throws -> ExportPlan {
+        try ExportPlan.make(session: session, release: release, takeURL: { self.store.url($0.audioFile, in: self.session) })
+    }
+
+    func startExport(tools: FFmpegTools, release: DiscogsRelease?, images: ImageCache) {
+        guard !isExporting else { return }
+        saveTask?.cancel()
+        saveNow()
+        let plan: ExportPlan
+        do {
+            plan = try exportPlan(release: release)
+        } catch {
+            exportState = .failed(error.localizedDescription)
+            return
+        }
+        let session = self.session
+        let options = Self.exportOptions()
+        exportState = .running(ExportProgress(step: .assembling, fraction: 0))
+        let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
+                                                             reason: "Exporting an album")
+        exportTask = Task { [weak self] in
+            defer { ProcessInfo.processInfo.endActivity(activity) }
+            var cover: Data?
+            if let url = plan.coverURL { cover = try? await images.data(for: url) }
+            do {
+                let record = try await Exporter(tools: tools).export(plan, session: session, cover: cover, options: options) { p in
+                    Task { @MainActor in
+                        guard let self, self.isExporting else { return }
+                        self.exportState = .running(p)
+                    }
+                }
+                guard let self else { return }
+                self.session.exports = (self.session.exports ?? []) + [record]
+                self.saveNow()
+                self.exportState = .done(record)
+            } catch is CancellationError {
+                self?.exportState = .idle
+            } catch {
+                self?.exportState = Task.isCancelled ? .idle : .failed(error.localizedDescription)
+            }
+        }
+    }
+
+    func cancelExport() {
+        exportTask?.cancel()
+        exportTask = nil
+        exportState = .idle
+    }
+
+    func resetExport() {
+        if !isExporting { exportState = .idle }
+    }
+
     private func scheduleSave() {
         saveTask?.cancel()
         saveTask = Task { [weak self] in

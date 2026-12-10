@@ -1,0 +1,221 @@
+import AppKit
+import DiscotheceCore
+import SwiftUI
+
+/// Confirms what will be written, runs the export with progress, then shows the result and the
+/// iPod check the owner does by hand (brief §9, Milestone 5 gate).
+struct ExportSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let recording: RecordingModel
+    @State private var release: DiscogsRelease?
+    @State private var plan: ExportPlan?
+    @State private var planError: String?
+    @State private var loaded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(title)
+                .font(Theme.serif(24))
+                .foregroundStyle(Theme.ink)
+                .accessibilityAddTraits(.isHeader)
+            switch recording.exportState {
+            case .idle: summary
+            case let .running(progress): running(progress)
+            case let .done(record): done(record)
+            case let .failed(message): failed(message)
+            }
+        }
+        .padding(28)
+        .frame(width: 560)
+        .interactiveDismissDisabled(recording.isExporting)
+        .task {
+            release = await app.library.store.cachedRelease(id: recording.session.releaseId)
+            do {
+                plan = try recording.exportPlan(release: release)
+            } catch {
+                planError = error.localizedDescription
+            }
+            loaded = true
+        }
+    }
+
+    private var title: String {
+        switch recording.exportState {
+        case .done: String(localized: "Exported")
+        case .failed: String(localized: "Export didn't finish")
+        default: String(localized: "Export \(recording.session.title)")
+        }
+    }
+
+    private var tools: FFmpegTools? {
+        if case let .found(t) = app.tools { return t }
+        return nil
+    }
+
+    // MARK: Before
+
+    @ViewBuilder
+    private var summary: some View {
+        let options = RecordingModel.exportOptions()
+        if let plan {
+            VStack(alignment: .leading, spacing: 10) {
+                fileRow(name: plan.baseName + ".m4b",
+                        detail: String(localized: "iPod copy · AAC 256 kbps · about \(megabytes(256_000 / 8 * plan.duration))"))
+                if options.makeMaster {
+                    fileRow(name: plan.baseName + ".m4a",
+                            detail: String(localized: "Lossless master · ALAC \(rateText(plan.sampleRate)) · about \(megabytes(plan.sampleRate * 2 * 3 * 0.75 * plan.duration))"))
+                }
+                fileRow(name: "cover.jpg, session.json", detail: String(localized: "Artwork, and everything a re-export needs"))
+            }
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                GridRow {
+                    Text("Folder").foregroundStyle(Theme.inkSoft)
+                    Text((options.outputFolder.appendingPathComponent(plan.baseName).path as NSString).abbreviatingWithTildeInPath)
+                        .font(Theme.mono(12)).lineLimit(1).truncationMode(.middle)
+                }
+                GridRow {
+                    Text("Length").foregroundStyle(Theme.inkSoft)
+                    Text("\(clock(plan.duration)) · \(plan.chapters.count) chapters · \(plan.segments.count) sides")
+                        .font(Theme.mono(12))
+                }
+            }
+            notes(plan: plan, options: options)
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Export") {
+                    if let tools { recording.startExport(tools: tools, release: release, images: app.library.images) }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(tools?.isUsable != true)
+            }
+        } else if let planError {
+            Label(planError, systemImage: "exclamationmark.circle").foregroundStyle(Theme.accentText)
+            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
+        } else if loaded == false {
+            ProgressView().controlSize(.small)
+        }
+    }
+
+    @ViewBuilder
+    private func notes(plan: ExportPlan, options: ExportOptions) -> some View {
+        let items: [String] = [
+            tools == nil ? String(localized: "FFmpeg wasn't found: see Settings → FFmpeg.") : nil,
+            tools.map { $0.isUsable } == false ? String(localized: "This FFmpeg is missing ffprobe, ALAC or the loudness filters.") : nil,
+            tools.map { !$0.hasAudioToolboxAAC } == true
+                ? String(localized: "Apple's AAC encoder isn't in this FFmpeg; using FFmpeg's own with noise substitution off, which the iPod needs.") : nil,
+            plan.coverURL == nil ? String(localized: "Discogs has no cover for this release; the files will have no artwork.") : nil,
+            plan.isTooLongForIPod ? String(localized: "Over 12 hours: the iPod mis-seeks in audiobooks this long. Consider exporting disc by disc.") : nil,
+            release == nil ? String(localized: "Release details aren't cached, so genre and styles will be missing. Open the release once to fetch them.") : nil,
+        ].compactMap { $0 }
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(items, id: \.self) { Label($0, systemImage: "exclamationmark.circle") }
+            }
+            .font(.callout)
+            .foregroundStyle(Theme.accentText)
+        }
+    }
+
+    private func fileRow(name: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.ink)
+            Text(detail).font(.system(size: 12)).foregroundStyle(Theme.inkSoft)
+        }
+    }
+
+    // MARK: During
+
+    private func running(_ progress: ExportProgress) -> some View {
+        let steps = ExportStep.allCases.filter { $0 != .master || RecordingModel.exportOptions().makeMaster }
+        let current = steps.firstIndex(of: progress.step) ?? 0
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(steps.enumerated()), id: \.element) { i, step in
+                    HStack(spacing: 8) {
+                        Image(systemName: i < current ? "checkmark.circle.fill" : i == current ? "circle.dotted" : "circle")
+                            .foregroundStyle(i < current ? Theme.brass : i == current ? Theme.accent : Theme.inkSoft.opacity(0.5))
+                        Text(step.label).foregroundStyle(i <= current ? Theme.ink : Theme.inkSoft)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            ProgressView(value: (Double(current) + progress.fraction) / Double(steps.count))
+                .tint(Theme.accent)
+                .accessibilityLabel("Export progress")
+            HStack {
+                Text("You can keep using the app; the Mac won't sleep until this is done.")
+                    .font(.callout).foregroundStyle(Theme.inkSoft)
+                Spacer()
+                Button("Stop") { recording.cancelExport() }.keyboardShortcut(.cancelAction)
+            }
+        }
+    }
+
+    // MARK: After
+
+    private func done(_ record: ExportRecord) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(record.ipod.lastPathComponent, systemImage: "checkmark.circle.fill")
+                if let master = record.master {
+                    Label(master.lastPathComponent, systemImage: "checkmark.circle.fill")
+                }
+            }
+            .foregroundStyle(Theme.ink)
+            Text("\(record.chapters.count) chapters, \(clock(record.duration)). iPod copy gain \(signed(record.gainDB)) dB (measured \(String(format: "%.1f", record.measuredLUFS)) LUFS). Chapters, tags and artwork checked.")
+                .font(.callout).foregroundStyle(Theme.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Try it on the iPod").font(Theme.serif(17, weight: 600)).foregroundStyle(Theme.ink)
+                Text("Drag the .m4b into Apple Music, then sync the iPod in Finder. It appears under Audiobooks. Check:")
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(checklist, id: \.self) { Label($0, systemImage: "square") }
+                }
+                .padding(.leading, 4)
+            }
+            .font(.callout)
+            .foregroundStyle(Theme.ink)
+
+            HStack {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([record.ipod]) }
+                Spacer()
+                Button("Done") { recording.resetExport(); dismiss() }.keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    private var checklist: [String] {
+        [String(localized: "the chapters are listed, in the right order"),
+         String(localized: "the cover shows"),
+         String(localized: "each side starts with its needle drop"),
+         String(localized: "there's no flipping or disc-change noise between sides")]
+    }
+
+    private func failed(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(message).foregroundStyle(Theme.accentText).fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Text("Nothing was replaced: files from an earlier export are as they were.")
+                .font(.callout).foregroundStyle(Theme.inkSoft)
+            HStack {
+                Button("Close") { recording.resetExport(); dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Try again") { recording.resetExport() }.keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    // MARK: Formatting
+
+    private func megabytes(_ bytes: Double) -> String {
+        bytes >= 1_000_000_000 ? String(format: "%.1f GB", bytes / 1_000_000_000) : String(format: "%.0f MB", bytes / 1_000_000)
+    }
+
+    private func signed(_ x: Double) -> String {
+        (x >= 0 ? "+" : "−") + String(format: "%.1f", abs(x))
+    }
+}

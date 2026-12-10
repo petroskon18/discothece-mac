@@ -23,6 +23,11 @@ public struct ExportProgress: Sendable, Equatable {
     public var step: ExportStep
     /// 0…1 within the step.
     public var fraction: Double
+
+    public init(step: ExportStep, fraction: Double) {
+        self.step = step
+        self.fraction = fraction
+    }
 }
 
 /// What an export produced, kept in the session for history and re-export.
