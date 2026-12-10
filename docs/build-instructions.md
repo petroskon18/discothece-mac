@@ -42,7 +42,7 @@ Success = the owner puts a record on, presses Record, flips when told, confirms 
 | Track boundaries | **Automatic suggestion, then the owner confirms/adjusts on a waveform editor** before export. |
 | Recording flow | **Each side is recorded as a separate take.** Flip/disc-change audio is never recorded. |
 | Needle drop | **Keep the needle-drop pop at the start of every side** (trim dead air before it, keep ~0.5 s of pre-roll). |
-| Outputs | **Both:** (a) lossless master, (b) iPod copy. |
+| Outputs | **Both:** (a) lossless master, (b) iPod copy. The owner can turn the master off in Settings → Export ("Make a lossless master", on by default; added 2026-12-10 at the owner's request). |
 | Master | ALAC in `.m4a`, same chapters, tags and cover. Untouched audio (no normalisation). |
 | iPod copy | `.m4b` (audiobook) AAC-LC 256 kbps, 44.1 kHz/16-bit source, chapters, tags, cover. |
 | Target device | **Stock iPod Classic**, synced via Finder/Apple Music. Rockbox may come later. |

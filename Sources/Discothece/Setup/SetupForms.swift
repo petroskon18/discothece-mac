@@ -262,6 +262,7 @@ struct AudioInputForm: View {
 struct ExportSettingsForm: View {
     @AppStorage(SettingsKey.outputFolderPath) private var outputFolder = SettingsDefault.outputFolder.path
     @AppStorage(SettingsKey.addToAppleMusic) private var addToMusic = SettingsDefault.addToAppleMusic
+    @AppStorage(SettingsKey.makeLosslessMaster) private var makeMaster = SettingsDefault.makeLosslessMaster
     @AppStorage(SettingsKey.keepRunoutGroove) private var keepRunout = SettingsDefault.keepRunoutGroove
     @AppStorage(SettingsKey.loudnessTargetLUFS) private var loudness = SettingsDefault.loudnessTargetLUFS
     @AppStorage(SettingsKey.keepRawTakesDays) private var keepDays = SettingsDefault.keepRawTakesDays
@@ -278,6 +279,12 @@ struct ExportSettingsForm: View {
                     Button("Choose…", action: chooseFolder)
                 }
             }
+            Toggle(isOn: $makeMaster) {
+                Text("Make a lossless master (ALAC)")
+                Text(makeMaster
+                     ? "An ALAC .m4a at the recording's full quality, about 1 GB per LP, next to the iPod copy."
+                     : "Only the iPod copy is made. The raw recordings are still kept for the days set under Storage.")
+            }
             Toggle("Add the iPod copy to Apple Music", isOn: $addToMusic)
             Toggle(isOn: $keepRunout) {
                 Text("Keep run-out groove (2 s)")
@@ -290,7 +297,7 @@ struct ExportSettingsForm: View {
                     Text("\(Int(loudness)) LUFS".replacingOccurrences(of: "-", with: "−")).font(Theme.mono(12))
                 }
             }
-            Text("One fixed gain for the whole album, never past −1 dBTP. No compression or limiting. The lossless master is never changed.")
+            Text("One fixed gain for the whole album, never past −1 dBTP. No compression or limiting. The lossless master, if made, is never changed.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }

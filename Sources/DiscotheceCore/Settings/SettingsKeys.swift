@@ -12,6 +12,8 @@ public enum SettingsKey {
     public static let inputFirstChannel = "audio.inputFirstChannel"
     public static let outputFolderPath = "export.outputFolder"
     public static let addToAppleMusic = "export.addToAppleMusic"
+    /// Off: export makes only the iPod copy, no ALAC master.
+    public static let makeLosslessMaster = "export.makeLosslessMaster"
     public static let keepRunoutGroove = "export.keepRunoutGroove"
     public static let loudnessTargetLUFS = "export.loudnessTargetLUFS"
     public static let keepRawTakesDays = "storage.keepRawTakesDays"
@@ -20,6 +22,7 @@ public enum SettingsKey {
 public enum SettingsDefault {
     public static let digitizedFieldName = "Digitized"
     public static let addToAppleMusic = true
+    public static let makeLosslessMaster = true
     public static let keepRunoutGroove = false
     public static let loudnessTargetLUFS = -16.0
     public static let truePeakCeiling = -1.0
@@ -38,6 +41,7 @@ public enum SettingsDefault {
             SettingsKey.inputFirstChannel: 0,
             SettingsKey.outputFolderPath: outputFolder.path,
             SettingsKey.addToAppleMusic: addToAppleMusic,
+            SettingsKey.makeLosslessMaster: makeLosslessMaster,
             SettingsKey.keepRunoutGroove: keepRunoutGroove,
             SettingsKey.loudnessTargetLUFS: loudnessTargetLUFS,
             SettingsKey.keepRawTakesDays: keepRawTakesDays,
