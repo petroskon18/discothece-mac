@@ -10,6 +10,7 @@ struct DiscogsAccountForm: View {
     @Environment(AppModel.self) private var model
     @State private var username = ""
     @State private var token = ""
+    @State private var showTokenEntry = false
 
     var body: some View {
         switch model.account {
@@ -19,42 +20,62 @@ struct DiscogsAccountForm: View {
                     Text(name).font(Theme.mono(13))
                     Image(systemName: "checkmark.seal.fill")
                         .foregroundStyle(Theme.brass)
-                        .accessibilityLabel("Token accepted")
+                        .accessibilityLabel("Signed in")
                 }
             }
             HStack {
                 Button("Check again") { Task { await model.recheckAccount() } }
-                Button("Remove token", role: .destructive) { model.signOut() }
+                Button("Sign out", role: .destructive) { model.signOut() }
             }
-            Text("The token is kept in your Mac's Keychain.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        default:
-            TextField("Discogs username", text: $username, prompt: Text("Your Discogs username"))
-                .textContentType(.username)
-            SecureField("Personal access token", text: $token, prompt: Text("Paste the token"))
-            Text("On discogs.com, open **Settings → Developers** and press **Generate new token**. The token is checked with Discogs, then kept in your Mac's Keychain.")
+            Text(model.signedInWithOAuth
+                 ? "Signed in with Discogs. The sign-in is kept in your Mac's Keychain; you can revoke it on discogs.com under Settings → Applications."
+                 : "Signed in with a personal token, kept in your Mac's Keychain.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Link("Open Discogs developer settings", destination: URL(string: "https://www.discogs.com/settings/developers")!)
-                    .foregroundStyle(Theme.accentText)
-                Spacer()
-                if model.account == .checking {
-                    ProgressView().controlSize(.small)
+        default:
+            if model.appKeys != nil {
+                Text("Discogs opens in a secure sheet. Sign in there if you need to, and allow Discothēcē to use your account. Your password is never seen by the app.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Spacer()
+                    if model.account == .checking { ProgressView().controlSize(.small) }
+                    Button("Sign in with Discogs") { Task { await model.signInWithDiscogs() } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.account == .checking)
+                        .keyboardShortcut(.defaultAction)
                 }
-                Button("Check and save") {
-                    Task { await model.signIn(username: username, token: token) }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(token.isEmpty || model.account == .checking)
-                .keyboardShortcut(.defaultAction)
+                DisclosureGroup("Use a personal token instead", isExpanded: $showTokenEntry) { tokenEntry }
+            } else {
+                tokenEntry
             }
             if case let .failed(message) = model.account {
                 Label(message, systemImage: "exclamationmark.circle")
                     .foregroundStyle(Theme.accentText)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var tokenEntry: some View {
+        TextField("Discogs username", text: $username, prompt: Text("Your Discogs username"))
+            .textContentType(.username)
+        SecureField("Personal access token", text: $token, prompt: Text("Paste the token"))
+        Text("On discogs.com, open **Settings → Developers** and press **Generate new token**. The token is checked with Discogs, then kept in your Mac's Keychain.")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        HStack {
+            Link("Open Discogs developer settings", destination: URL(string: "https://www.discogs.com/settings/developers")!)
+                .foregroundStyle(Theme.accentText)
+            Spacer()
+            if model.appKeys == nil, model.account == .checking { ProgressView().controlSize(.small) }
+            Button("Check and save") {
+                Task { await model.signIn(username: username, token: token) }
+            }
+            .disabled(token.isEmpty || model.account == .checking)
         }
     }
 }

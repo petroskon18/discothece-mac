@@ -30,6 +30,10 @@ Notes on building without Xcode (all handled by `scripts/env.sh`):
 - Colours are defined in code and the icon is a hand-built `.icns` (`scripts/make-icon.swift`) instead of an asset catalog; strings are localisation-ready via `String(localized:)`.
 - During development the Keychain still asks once per rebuild before handing the Discogs token to the app (a self-signed app is identified by its exact build). Developer ID builds don't have this.
 
+## Discogs sign-in
+
+"Sign in with Discogs" needs a Discogs app registration. On discogs.com open **Settings → Developers → Create an Application**, set the callback URL to `discothece://oauth`, then copy `Config/discogs-app.env.example` to `Config/discogs-app.env` and fill in the consumer key and secret. That file is git-ignored; `scripts/bundle.sh` puts the values into the app's Info.plist. Without it the app builds fine and offers personal-token sign-in only.
+
 ## Licence
 
 MIT. Data provided by Discogs.

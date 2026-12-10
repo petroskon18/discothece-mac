@@ -5,3 +5,4 @@ DerivedData/
 .swiftpm/
 *.xcuserstate
 xcuserdata/
+Config/discogs-app.env

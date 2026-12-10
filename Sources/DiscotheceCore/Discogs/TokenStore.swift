@@ -1,8 +1,8 @@
 import Foundation
 import Security
 
-/// Keeps the Discogs personal access token in the login Keychain, one item per Discogs username.
-/// The token is never written to UserDefaults or to a file.
+/// Keeps the Discogs sign-in (personal token or OAuth token and secret) in the login Keychain,
+/// one item per Discogs username. It is never written to UserDefaults or to a file.
 public struct TokenStore: Sendable {
     public enum StoreError: Error, Equatable, LocalizedError {
         case keychain(OSStatus)
@@ -56,6 +56,20 @@ public struct TokenStore: Sendable {
             status = SecItemAdd(add as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw StoreError.keychain(status) }
+    }
+
+    /// The saved sign-in. Older items hold a bare personal token; newer ones hold JSON.
+    public func auth(for username: String) throws -> DiscogsAuth? {
+        guard let stored = try token(for: username) else { return nil }
+        if stored.hasPrefix("{"), let auth = try? JSONDecoder().decode(DiscogsAuth.self, from: Data(stored.utf8)) {
+            return auth
+        }
+        return .personalToken(stored)
+    }
+
+    public func save(_ auth: DiscogsAuth, for username: String) throws {
+        let json = try JSONEncoder().encode(auth)
+        try save(String(decoding: json, as: UTF8.self), for: username)
     }
 
     public func delete(for username: String) {

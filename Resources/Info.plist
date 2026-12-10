@@ -34,6 +34,10 @@
 	<string>Discothēcē records your turntable from the audio input you choose in Settings.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Discothēcē adds finished albums to Apple Music so you can sync them to your iPod.</string>
+	<key>DiscogsConsumerKey</key>
+	<string>__DISCOGS_CONSUMER_KEY__</string>
+	<key>DiscogsConsumerSecret</key>
+	<string>__DISCOGS_CONSUMER_SECRET__</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT licence. Data provided by Discogs.</string>
 </dict>

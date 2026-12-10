@@ -1,4 +1,5 @@
 import AppKit
+import AuthenticationServices
 import CoreAudio
 import DiscotheceCore
 import Foundation
@@ -27,6 +28,12 @@ final class AppModel {
     private(set) var username: String
     let limiter = RateLimiter()
     @ObservationIgnored private let tokens = TokenStore()
+    /// This build's Discogs app registration; nil means only a personal token can be used.
+    let appKeys = DiscogsAppKeys.fromBundle()
+    /// How the current account signed in (for the account form's wording).
+    private(set) var signedInWithOAuth = false
+    @ObservationIgnored private var webSession: ASWebAuthenticationSession?
+    @ObservationIgnored private let webAnchor = WebAuthAnchor()
 
     // MARK: FFmpeg
 
@@ -80,28 +87,86 @@ final class AppModel {
 
     // MARK: Discogs actions
 
-    /// Checks the token with `GET /oauth/identity`; only a token Discogs accepts is saved.
+    /// Personal access token: checked with `GET /oauth/identity`; only a token Discogs accepts is saved.
     func signIn(username enteredName: String, token: String) async {
         let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        let entered = enteredName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else {
             account = .failed(String(localized: "Paste your personal access token first."))
             return
         }
+        await finishSignIn(.personalToken(token), expecting: enteredName)
+    }
+
+    /// "Sign in with Discogs": the owner approves the app on discogs.com in a secure web sheet;
+    /// the app never sees their password.
+    func signInWithDiscogs() async {
+        guard let keys = appKeys else {
+            account = .failed(String(localized: "This build has no Discogs app key. Use a personal token instead."))
+            return
+        }
         account = .checking
-        let client = DiscogsClient(token: token, limiter: limiter)
+        let flow = DiscogsOAuthFlow(keys: keys, limiter: limiter)
+        do {
+            let request = try await flow.requestToken()
+            let callback = try await approveInBrowser(flow.authorizeURL(request))
+            switch OAuth1.parseCallback(callback) {
+            case let .approved(token, verifier):
+                // Only accept the answer to the request we started (no sign-in from a stray link).
+                guard token == request.token else {
+                    account = .failed(String(localized: "Discogs answered for a different sign-in. Try again."))
+                    return
+                }
+                let auth = try await flow.accessToken(request, verifier: verifier)
+                await finishSignIn(auth, expecting: "")
+            case .denied:
+                account = .failed(String(localized: "Sign-in was cancelled on Discogs."))
+            case .invalid:
+                account = .failed(String(localized: "Discogs sent back an answer the app couldn't read. Try again."))
+            }
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            account = username.isEmpty || !tokens.hasToken(for: username) ? .signedOut : .signedIn(username: username)
+        } catch {
+            account = .failed(error.localizedDescription)
+        }
+    }
+
+    private func approveInBrowser(_ url: URL) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: DiscogsOAuthFlow.callbackScheme) { callback, error in
+                if let callback {
+                    continuation.resume(returning: callback)
+                } else {
+                    continuation.resume(throwing: error ?? ASWebAuthenticationSessionError(.canceledLogin))
+                }
+            }
+            session.presentationContextProvider = webAnchor
+            // Share the browser's cookies, so someone already signed in to discogs.com just approves.
+            session.prefersEphemeralWebBrowserSession = false
+            webSession = session
+            if !session.start() {
+                continuation.resume(throwing: ASWebAuthenticationSessionError(.presentationContextInvalid))
+            }
+        }
+    }
+
+    /// Checks the sign-in with `GET /oauth/identity`, then saves it and loads the library.
+    private func finishSignIn(_ auth: DiscogsAuth, expecting enteredName: String) async {
+        let entered = enteredName.trimmingCharacters(in: .whitespacesAndNewlines)
+        account = .checking
+        let client = DiscogsClient(auth: auth, keys: appKeys, limiter: limiter)
         do {
             let me = try await client.identity()
             if !entered.isEmpty, entered.caseInsensitiveCompare(me.username) != .orderedSame {
                 account = .failed(String(localized: "This token belongs to “\(me.username)”, not “\(entered)”."))
                 return
             }
-            try tokens.save(token, for: me.username)
+            try tokens.save(auth, for: me.username)
             if !username.isEmpty, username.caseInsensitiveCompare(me.username) != .orderedSame {
                 tokens.delete(for: username)
             }
             let changedUser = username.caseInsensitiveCompare(me.username) != .orderedSame
             username = me.username
+            signedInWithOAuth = auth.isOAuth
             defaults.set(me.username, forKey: SettingsKey.discogsUsername)
             account = .signedIn(username: me.username)
             if changedUser { library.clear() }
@@ -114,14 +179,14 @@ final class AppModel {
         }
     }
 
-    /// Re-checks the saved token (e.g. after it was revoked on discogs.com).
+    /// Re-checks the saved sign-in (e.g. after access was revoked on discogs.com).
     func recheckAccount() async {
         do {
-            guard !username.isEmpty, let token = try tokens.token(for: username) else {
+            guard !username.isEmpty, let auth = try tokens.auth(for: username) else {
                 account = .signedOut
                 return
             }
-            await signIn(username: username, token: token)
+            await finishSignIn(auth, expecting: username)
         } catch {
             account = .failed(error.localizedDescription)
         }
@@ -129,6 +194,7 @@ final class AppModel {
 
     func signOut() {
         if !username.isEmpty { tokens.delete(for: username) }
+        signedInWithOAuth = false
         account = .signedOut
     }
 
@@ -153,8 +219,9 @@ final class AppModel {
 
     /// A client using the saved token. Throws if the Keychain won't hand the token over.
     func discogsClient() throws -> DiscogsClient? {
-        guard !username.isEmpty, let token = try tokens.token(for: username) else { return nil }
-        return DiscogsClient(token: token, limiter: limiter)
+        guard !username.isEmpty, let auth = try tokens.auth(for: username) else { return nil }
+        signedInWithOAuth = auth.isOAuth
+        return DiscogsClient(auth: auth, keys: appKeys, limiter: limiter)
     }
 
     // MARK: FFmpeg actions
@@ -220,6 +287,15 @@ final class AppModel {
     func openMicrophonePrivacySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
             NSWorkspace.shared.open(url)
+        }
+    }
+}
+
+/// Gives the Discogs sign-in sheet a window to attach to.
+final class WebAuthAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first { $0.isVisible } ?? ASPresentationAnchor()
         }
     }
 }

@@ -45,6 +45,14 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Fonts"
 cp "$binary" "$app/Contents/MacOS/Discothece"
 sed -e "s/__VERSION__/$version/" -e "s/__BUILD__/$build_number/" Resources/Info.plist > "$app/Contents/Info.plist"
+# Discogs app key and secret for "Sign in with Discogs", from the git-ignored Config/discogs-app.env.
+# Without it the build still works, with personal-token sign-in only.
+consumer_key="" consumer_secret=""
+if [[ -f Config/discogs-app.env ]]; then
+  consumer_key=$(sed -n 's/^DISCOGS_CONSUMER_KEY=//p' Config/discogs-app.env | tr -d '[:space:]')
+  consumer_secret=$(sed -n 's/^DISCOGS_CONSUMER_SECRET=//p' Config/discogs-app.env | tr -d '[:space:]')
+fi
+/usr/libexec/PlistBuddy -c "Set :DiscogsConsumerKey $consumer_key" -c "Set :DiscogsConsumerSecret $consumer_secret" "$app/Contents/Info.plist"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 cp Resources/Fonts/*.ttf "$app/Contents/Resources/Fonts/"
 printf 'APPL????' > "$app/Contents/PkgInfo"
@@ -57,4 +65,4 @@ codesign --force --options runtime --timestamp=none \
   --entitlements Resources/Discothece.entitlements \
   --sign "${identity:--}" "$app"
 codesign --verify --strict "$app"
-echo "Built $app ($config, $version, signed: ${identity:-ad hoc})"
+echo "Built $app ($config, $version, signed: ${identity:-ad hoc}, Discogs sign-in: $([[ -n $consumer_key ]] && echo yes || echo token only))"

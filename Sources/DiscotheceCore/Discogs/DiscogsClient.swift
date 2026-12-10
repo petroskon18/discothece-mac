@@ -17,7 +17,7 @@ public enum DiscogsError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unauthorized:
-            return String(localized: "Discogs didn't accept the token. Check that you copied all of it, or generate a new one.")
+            return String(localized: "Discogs didn't accept the sign-in. Sign in again, or check the token you pasted.")
         case .rateLimited:
             return String(localized: "Discogs is asking us to slow down. Try again in a minute.")
         case let .http(status, message):
@@ -30,7 +30,7 @@ public enum DiscogsError: Error, Equatable, LocalizedError {
     }
 }
 
-/// Talks to `https://api.discogs.com` with a personal access token.
+/// Talks to `https://api.discogs.com` with a personal access token or OAuth.
 ///
 /// Every request goes through the shared `RateLimiter`, carries the app's User-Agent, and
 /// carries the token only when the host is `api.discogs.com` (so cover image hosts never see it).
@@ -42,16 +42,23 @@ public actor DiscogsClient {
         "Discothece-Mac/\(AppInfo.version) +\(AppInfo.repositoryURL)"
     }
 
-    private let token: String?
+    private let auth: DiscogsAuth?
+    private let keys: DiscogsAppKeys?
     private let session: URLSession
     private let limiter: RateLimiter
     private let maxRetries: Int
 
-    public init(token: String?, session: URLSession = .shared, limiter: RateLimiter, maxRetries: Int = 4) {
-        self.token = token
+    public init(auth: DiscogsAuth?, keys: DiscogsAppKeys? = nil, session: URLSession = .shared,
+                limiter: RateLimiter, maxRetries: Int = 4) {
+        self.auth = auth
+        self.keys = keys
         self.session = session
         self.limiter = limiter
         self.maxRetries = maxRetries
+    }
+
+    public init(token: String?, session: URLSession = .shared, limiter: RateLimiter, maxRetries: Int = 4) {
+        self.init(auth: token.map { .personalToken($0) }, session: session, limiter: limiter, maxRetries: maxRetries)
     }
 
     // MARK: Endpoints
@@ -82,7 +89,7 @@ public actor DiscogsClient {
     // MARK: Plumbing
 
     public func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
-        let request = Self.makeRequest(method: "GET", path: path, query: query, token: token)
+        let request = Self.makeRequest(method: "GET", path: path, query: query, token: nil)
         let (data, _) = try await send(request)
         do {
             return try JSONDecoder().decode(T.self, from: data)
@@ -115,10 +122,16 @@ public actor DiscogsClient {
         return request
     }
 
-    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func send(_ unsigned: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var attempts = 0
         while true {
             try await limiter.acquire()
+            // Signed after the limiter lets it go, so an OAuth timestamp is never stale.
+            var request = unsigned
+            if request.url?.host == Self.apiHost, request.value(forHTTPHeaderField: "Authorization") == nil,
+               let header = auth?.header(keys: keys) {
+                request.setValue(header, forHTTPHeaderField: "Authorization")
+            }
             let data: Data
             let response: URLResponse
             do {
