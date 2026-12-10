@@ -69,6 +69,8 @@ public struct RecordingSession: Codable, Sendable, Equatable, Identifiable {
     public var edits: [String: SideEdit]?
     /// The owner's split of `unassignedTracks` over the sides (nil: split evenly).
     public var trackCounts: [Int]?
+    /// Every export so far, newest last.
+    public var exports: [ExportRecord]?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -111,7 +113,7 @@ public struct RecordingSession: Codable, Sendable, Equatable, Identifiable {
         return RecordingSession(
             releaseId: entry.releaseId, instanceId: entry.id, title: entry.title, artist: entry.artist,
             year: entry.year, coverURL: cover, sides: sides, unassignedTracks: unassigned, takes: [],
-            edits: nil, trackCounts: nil, createdAt: Date(), updatedAt: Date())
+            edits: nil, trackCounts: nil, exports: nil, createdAt: Date(), updatedAt: Date())
     }
 }
 
