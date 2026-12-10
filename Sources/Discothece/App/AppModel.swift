@@ -87,7 +87,12 @@ final class AppModel {
         }
         refreshDevices()
         let name = username
-        Task { await library.loadCache(username: name) }
+        Task {
+            await library.loadCache(username: name)
+            // Only touch the Keychain at launch when a Discogs write is actually waiting.
+            await refreshPendingWriteBacks()
+            if !pendingWriteBacks.isEmpty { await processWriteBacks() }
+        }
         deviceObserver = AudioDeviceCatalog.observeDeviceList { [weak self] in
             MainActor.assumeIsolated { self?.refreshDevices() }
         }
@@ -187,6 +192,7 @@ final class AppModel {
             if library.snapshot == nil {
                 await library.refresh(client: client, username: me.username)
             }
+            await processWriteBacks()
         } catch {
             account = .failed(error.localizedDescription)
         }
@@ -233,8 +239,146 @@ final class AppModel {
 
     func openSession(_ session: RecordingSession) {
         guard recording?.isBusy != true else { return }
-        recording = RecordingModel(session: session)
+        let model = RecordingModel(session: session)
+        model.onExported = { [weak self] session, record in self?.didExport(session, record) }
+        recording = model
         showRecordingRequest += 1
+    }
+
+    // MARK: After export (Milestone 6)
+
+    let writeBack = WriteBackQueue()
+    /// Mirror of the queue for the UI.
+    private(set) var pendingWriteBacks: [WriteBackJob] = []
+    /// Copies whose date Discogs confirmed in this run, by instance id.
+    private(set) var writtenBack: [Int: String] = [:]
+    /// Something the owner should know about a write-back that was given up.
+    var writeBackNotice: String?
+    private(set) var musicImports: [Int: MusicImport] = [:]
+    @ObservationIgnored private var writeBackTimer: Timer?
+
+    enum MusicImport: Equatable {
+        case adding
+        case added(String)
+        case copiedToAutoAdd
+        case failed(String)
+    }
+
+    /// Bumped when the History list should reload.
+    private(set) var historyVersion = 0
+
+    enum DiscogsStatus: Equatable {
+        case written(String)
+        case waiting(WriteBackJob)
+        case unknown
+    }
+
+    func discogsStatus(instanceId: Int) -> DiscogsStatus {
+        if let job = pendingWriteBacks.first(where: { $0.instanceId == instanceId }) { return .waiting(job) }
+        if let value = writtenBack[instanceId] { return .written(value) }
+        if let entry = library.entry(instanceId: instanceId), let value = entry.digitized,
+           !library.locallyDigitized.contains(instanceId) { return .written(value) }
+        return .unknown
+    }
+
+    /// "Regenerate iPod copy from master", per copy.
+    private(set) var regenerating: [Int: ExportProgress] = [:]
+    private(set) var regenerateResults: [Int: String] = [:]
+
+    func regenerateIPodCopy(_ session: RecordingSession) {
+        guard regenerating[session.instanceId] == nil, case let .found(tools) = self.tools,
+              let master = session.exports?.last?.master else { return }
+        let id = session.instanceId
+        regenerating[id] = ExportProgress(step: .measuring, fraction: 0)
+        regenerateResults[id] = nil
+        let options = RecordingModel.exportOptions()
+        Task {
+            do {
+                let copy = try await Exporter(tools: tools).regenerateIPodCopy(master: master, options: options) { p in
+                    Task { @MainActor in
+                        if self.regenerating[id] != nil { self.regenerating[id] = p }
+                    }
+                }
+                regenerateResults[id] = String(localized: "New iPod copy made from the master: \(copy.chapters) chapters, gain \(String(format: "%+.1f", copy.gainDB)) dB.")
+                if defaults.bool(forKey: SettingsKey.addToAppleMusic) { addToAppleMusic(copy.ipod, instanceId: id) }
+            } catch {
+                regenerateResults[id] = error.localizedDescription
+            }
+            regenerating[id] = nil
+        }
+    }
+
+    func didExport(_ session: RecordingSession, _ record: ExportRecord) {
+        historyVersion += 1
+        let job = WriteBackJob(instanceId: session.instanceId, releaseId: session.releaseId, title: session.title,
+                               value: digitizedDate(record.exportedAt))
+        Task {
+            try? await writeBack.enqueue(job)
+            await processWriteBacks()
+        }
+        if defaults.bool(forKey: SettingsKey.addToAppleMusic) {
+            addToAppleMusic(record.ipod, instanceId: session.instanceId)
+        }
+    }
+
+    /// Sends due write-backs. Never blocks anything: failures wait in the queue.
+    func processWriteBacks(force: Bool = false) async {
+        if force { try? await writeBack.retryNow() }
+        defer { scheduleWriteBackTimer() }
+        await refreshPendingWriteBacks()
+        guard !pendingWriteBacks.isEmpty, case .signedIn = account,
+              let client = try? discogsClient() else { return }
+        let outcomes = await writeBack.process(client: client, username: username, fieldId: library.digitizedFieldId)
+        for outcome in outcomes {
+            switch outcome {
+            case let .written(job):
+                writtenBack[job.instanceId] = job.value
+                await library.markDigitized(instanceId: job.instanceId, value: job.value)
+            case let .dropped(_, reason):
+                writeBackNotice = reason
+            case .deferred:
+                break
+            }
+        }
+        await refreshPendingWriteBacks()
+    }
+
+    func refreshPendingWriteBacks() async {
+        pendingWriteBacks = await writeBack.pending
+        library.setLocallyDigitized(Set(pendingWriteBacks.map(\.instanceId)))
+    }
+
+    private func scheduleWriteBackTimer() {
+        writeBackTimer?.invalidate()
+        guard let next = pendingWriteBacks.map(\.nextAttempt).min() else { return }
+        let delay = max(30, next.timeIntervalSinceNow + 1)
+        writeBackTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Task { await self.processWriteBacks() }
+            }
+        }
+    }
+
+    /// Adds the iPod copy to Apple Music by AppleScript; falls back to the auto-add folder.
+    func addToAppleMusic(_ file: URL, instanceId: Int) {
+        musicImports[instanceId] = .adding
+        var error: NSDictionary?
+        let script = NSAppleScript(source: AppleMusic.addScript(for: file))
+        let result = script?.executeAndReturnError(&error)
+        if error == nil {
+            musicImports[instanceId] = .added(result?.stringValue ?? file.deletingPathExtension().lastPathComponent)
+            return
+        }
+        let number = (error?[NSAppleScript.errorNumber] as? Int) ?? 0
+        do {
+            _ = try AppleMusic.copyToAutoAddFolder(file)
+            musicImports[instanceId] = .copiedToAutoAdd
+        } catch {
+            let reason = number == -1743 ? AppleMusicError.notAllowed.errorDescription
+                : (error as? LocalizedError)?.errorDescription
+            musicImports[instanceId] = .failed(reason ?? error.localizedDescription)
+        }
     }
 
     func closeSession() {
@@ -265,6 +409,7 @@ final class AppModel {
         do {
             guard let client = try discogsClient() else { return }
             await library.refresh(client: client, username: username)
+            await processWriteBacks()
         } catch {
             account = .failed(error.localizedDescription)
         }

@@ -168,9 +168,13 @@ struct ExportSheet: View {
                 .font(.callout).foregroundStyle(Theme.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
 
+            afterExport
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("Try it on the iPod").font(Theme.serif(17, weight: 600)).foregroundStyle(Theme.ink)
-                Text("Drag the .m4b into Apple Music, then sync the iPod in Finder. It appears under Audiobooks. Check:")
+                Text(app.musicImports[recording.session.instanceId] == nil
+                     ? "Drag the .m4b into Apple Music, then sync the iPod in Finder. It appears under Audiobooks. Check:"
+                     : "Sync the iPod in Finder. The album appears under Audiobooks. Check:")
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(checklist, id: \.self) { Label($0, systemImage: "square") }
@@ -186,6 +190,33 @@ struct ExportSheet: View {
                 Button("Done") { recording.resetExport(); dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
+    }
+
+    /// Discogs write-back and Apple Music, which run on their own after the files are saved.
+    private var afterExport: some View {
+        let id = recording.session.instanceId
+        return VStack(alignment: .leading, spacing: 4) {
+            switch app.discogsStatus(instanceId: id) {
+            case let .written(value):
+                Label("Discogs: Digitized set to \(value)", systemImage: "checkmark.seal")
+            case let .waiting(job):
+                Label(job.lastError.map { String(localized: "Discogs: not written yet. \($0) It'll be tried again automatically.") }
+                      ?? String(localized: "Discogs: writing \(job.value)…"), systemImage: "clock.arrow.circlepath")
+                    .foregroundStyle(job.lastError == nil ? Theme.ink : Theme.accentText)
+            case .unknown:
+                EmptyView()
+            }
+            switch app.musicImports[id] {
+            case .adding: Label("Apple Music: adding…", systemImage: "music.note")
+            case let .added(name): Label("Apple Music: added as “\(name)”", systemImage: "music.note")
+            case .copiedToAutoAdd: Label("Apple Music: handed to the “Automatically Add” folder", systemImage: "music.note")
+            case let .failed(message): Label(message, systemImage: "exclamationmark.circle").foregroundStyle(Theme.accentText)
+            case nil: EmptyView()
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(Theme.ink)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var checklist: [String] {

@@ -52,7 +52,7 @@ private struct SavedSessionsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { sessions = SessionStore().all() }
+        .onAppear { sessions = SessionStore().all().filter { ($0.exports ?? []).isEmpty } }
     }
 }
 

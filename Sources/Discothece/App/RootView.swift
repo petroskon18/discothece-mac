@@ -160,11 +160,7 @@ struct RootView: View {
         case .recording:
             RecordingView()
         case .history:
-            EmptyStateView(
-                title: "No albums yet",
-                message: "Albums you export are listed here, with their files and Discogs status.",
-                systemImage: "clock"
-            )
+            HistoryView()
         }
     }
 }

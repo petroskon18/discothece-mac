@@ -353,6 +353,8 @@ final class RecordingModel {
     }
 
     private(set) var exportState: ExportState = .idle
+    /// Told about every finished export (write-back to Discogs, Apple Music).
+    @ObservationIgnored var onExported: ((RecordingSession, ExportRecord) -> Void)?
     @ObservationIgnored private var exportTask: Task<Void, Never>?
 
     var isExporting: Bool {
@@ -404,6 +406,7 @@ final class RecordingModel {
                 self.session.exports = (self.session.exports ?? []) + [record]
                 self.saveNow()
                 self.exportState = .done(record)
+                self.onExported?(self.session, record)
             } catch is CancellationError {
                 self?.exportState = .idle
             } catch {

@@ -96,11 +96,29 @@ final class LibraryModel {
         entries.first { $0.id == instanceId }
     }
 
+    /// Copies exported here whose Discogs date isn't written yet; shown as digitized meanwhile.
+    private(set) var locallyDigitized: Set<Int> = []
+
+    func setLocallyDigitized(_ ids: Set<Int>) {
+        guard ids != locallyDigitized else { return }
+        locallyDigitized = ids
+        if let snapshot { apply(snapshot) }
+    }
+
+    /// Discogs confirmed the date: show it now and keep it in the cache until the next sync.
+    func markDigitized(instanceId: Int, value: String) async {
+        guard let fieldId = digitizedFieldId, let snapshot else { return }
+        let updated = snapshot.settingNote(instanceId: instanceId, fieldId: fieldId, value: value)
+        try? await store.save(updated)
+        apply(updated)
+    }
+
     private func apply(_ snapshot: CollectionSnapshot) {
         self.snapshot = snapshot
         digitizedField = DigitizedField.status(in: snapshot.fields, name: fieldName)
         let fieldId = digitizedFieldId
-        entries = snapshot.items.map { LibraryEntry(item: $0, digitizedFieldId: fieldId) }
+        let local = locallyDigitized
+        entries = snapshot.items.map { LibraryEntry(item: $0, digitizedFieldId: fieldId, locallyDigitized: local) }
         applyQuery()
     }
 
