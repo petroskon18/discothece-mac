@@ -55,8 +55,11 @@ public enum NeedleDropDetector {
             i += window / 2
         }
 
-        let threshold = max(floor + 20, -60)
-        let quietLimit = floor + 10
+        // A needle drop is loud (typically −25 to −5 dBFS); "near silence" is anything clearly below
+        // it, groove hiss included. Not relative to the floor alone: the floor may be digital
+        // silence from before the input sent anything.
+        let threshold = max(floor + 20, -35)
+        let quietLimit = threshold - 6
         let needQuiet = Int(0.3 / f.hopDuration)
         let scanEnd = min(n, Int(60 / f.hopDuration))
         var quietRun = 0

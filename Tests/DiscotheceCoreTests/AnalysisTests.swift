@@ -81,6 +81,20 @@ struct SeededRandom {
         #expect(result.start <= 3.0 - 0.4 && result.start >= 3.0 - 0.6)
     }
 
+    @Test func digitalSilenceBeforeGrooveNoiseStillFindsTheDrop() {
+        // Recording started before the input sent anything, then groove hiss, then the drop.
+        var side = SyntheticSide()
+        side.noise(1, dB: -140)
+        side.noise(3, dB: -62)
+        side.click()
+        side.noise(1)
+        side.music(8)
+        let result = NeedleDropDetector.detect(side.features)
+        let drop = try! #require(result.needleDrop)
+        #expect(abs(drop - 4.0) < 0.02)
+        #expect(result.start >= 3.4)
+    }
+
     @Test func doesNotTrimWhenTheTakeStartsInMusic() {
         var side = SyntheticSide()
         side.music(10)

@@ -4,6 +4,8 @@ import Foundation
 /// Everything owner-specific is a setting, with the defaults from the build brief.
 public enum SettingsKey {
     public static let discogsUsername = "discogs.username"
+    /// True when the saved sign-in is OAuth ("Sign in with Discogs"); only for wording, not a secret.
+    public static let discogsSignedInWithOAuth = "discogs.signedInWithOAuth"
     public static let digitizedFieldName = "discogs.digitizedFieldName"
     public static let inputDeviceUID = "audio.inputDeviceUID"
     /// Zero-based index of the left channel of the stereo pair (0 = channels 1–2).

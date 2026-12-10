@@ -27,11 +27,12 @@ struct ReleaseView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
+                    Task { await app.startRecording(entry) }
                 } label: {
                     Label(entry.isDigitized ? "Re-record" : "Start recording", systemImage: "record.circle")
                 }
-                .disabled(true)
-                .help("Recording arrives in the next build.")
+                .disabled(app.recording?.isBusy == true)
+                .help(app.recording?.isBusy == true ? "Another side is being recorded." : "Record this record side by side.")
             }
         }
         .task(id: entry.releaseId) { await load(refresh: false) }
@@ -226,6 +227,8 @@ struct VinylDisc: View {
     var body: some View {
         ZStack {
             Circle().fill(Color(hex: 0x141210))
+            // A faint rim, so the black record still reads against the dark-mode background.
+            Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
             ForEach(1..<9) { i in
                 Circle()
                     .strokeBorder(Color.white.opacity(0.05), lineWidth: 0.6)

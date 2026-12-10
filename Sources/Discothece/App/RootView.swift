@@ -47,6 +47,9 @@ struct RootView: View {
         .onAppear {
             if model.isSetUp, selection == .setup { selection = .notDigitized }
         }
+        .onChange(of: model.showRecordingRequest) { _, _ in
+            selection = .recording
+        }
         .onChange(of: selection) { _, item in
             path = []
             if let status = item?.status { model.library.query.status = status }
@@ -71,7 +74,8 @@ struct RootView: View {
                 row("Digitized", "checkmark.seal", .digitized, counts.digitized)
             }
             Section("Recording") {
-                Label("Recording", systemImage: "record.circle").tag(SidebarItem.recording)
+                Label(model.recording.map { $0.session.title } ?? String(localized: "Recording"), systemImage: "record.circle")
+                    .tag(SidebarItem.recording)
             }
             Section("History") {
                 Label("Exported", systemImage: "clock").tag(SidebarItem.history)
@@ -154,11 +158,7 @@ struct RootView: View {
         case .allRecords, .notDigitized, .digitized:
             LibraryView(path: $path)
         case .recording:
-            EmptyStateView(
-                title: "Nothing on the turntable",
-                message: "Choose a record in your library and press Start recording.",
-                systemImage: "record.circle"
-            )
+            RecordingView()
         case .history:
             EmptyStateView(
                 title: "No albums yet",

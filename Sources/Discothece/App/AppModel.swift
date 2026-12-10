@@ -31,7 +31,9 @@ final class AppModel {
     /// This build's Discogs app registration; nil means only a personal token can be used.
     let appKeys = DiscogsAppKeys.fromBundle()
     /// How the current account signed in (for the account form's wording).
-    private(set) var signedInWithOAuth = false
+    private(set) var signedInWithOAuth = UserDefaults.standard.bool(forKey: SettingsKey.discogsSignedInWithOAuth) {
+        didSet { UserDefaults.standard.set(signedInWithOAuth, forKey: SettingsKey.discogsSignedInWithOAuth) }
+    }
     @ObservationIgnored private var webSession: ASWebAuthenticationSession?
     @ObservationIgnored private let webAnchor = WebAuthAnchor()
 
@@ -60,6 +62,13 @@ final class AppModel {
     // MARK: Library
 
     let library = LibraryModel()
+
+    // MARK: Recording
+
+    /// The open recording session, if any.
+    private(set) var recording: RecordingModel?
+    /// Bumped to ask the window to show the Recording screen.
+    private(set) var showRecordingRequest = 0
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private var deviceObserver: DeviceListObserver?
@@ -196,6 +205,55 @@ final class AppModel {
         if !username.isEmpty { tokens.delete(for: username) }
         signedInWithOAuth = false
         account = .signedOut
+    }
+
+    // MARK: Recording actions
+
+    /// Opens the record's saved session, or plans a new one from its tracklist.
+    func startRecording(_ entry: LibraryEntry) async {
+        if let current = recording, current.session.instanceId == entry.id {
+            showRecordingRequest += 1
+            return
+        }
+        guard recording?.isBusy != true else { return }
+        if let saved = SessionStore().load(instanceId: entry.id) {
+            openSession(saved)
+            return
+        }
+        var release = await library.store.cachedRelease(id: entry.releaseId)
+        if release == nil, let client = try? discogsClient() {
+            release = try? await library.store.release(id: entry.releaseId, client: client)
+        }
+        openSession(RecordingSession.plan(entry: entry, release: release))
+    }
+
+    func openSession(_ session: RecordingSession) {
+        guard recording?.isBusy != true else { return }
+        recording = RecordingModel(session: session)
+        showRecordingRequest += 1
+    }
+
+    func closeSession() {
+        guard recording?.isBusy != true else { return }
+        recording = nil
+        stopListening()
+    }
+
+    func deleteSession() {
+        guard let recording, !recording.isBusy else { return }
+        try? recording.deleteSession()
+        self.recording = nil
+        stopListening()
+    }
+
+    /// Starts recording the current side from the chosen input.
+    func recordSide() async {
+        guard let recording, let device = selectedDevice else { return }
+        if micPermission == .undetermined { await requestMicAccess() }
+        guard micPermission == .granted else { return }
+        stopListening()
+        await recording.record(device: device, firstChannel: firstChannel)
+        if recording.phase != .recording { await startListening() }
     }
 
     /// Re-syncs the whole collection with Discogs.

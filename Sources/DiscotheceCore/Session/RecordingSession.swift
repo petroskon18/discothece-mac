@@ -34,6 +34,20 @@ public struct Take: Codable, Sendable, Equatable, Identifiable {
     public var recordedAt: Date
     public var analysis: SideAnalysis?
 
+    public init(id: UUID, sideId: String, audioFile: String, featuresFile: String, sampleRate: Double, frames: Int64,
+                clippedBlocks: Int, interrupted: Bool, recordedAt: Date, analysis: SideAnalysis?) {
+        self.id = id
+        self.sideId = sideId
+        self.audioFile = audioFile
+        self.featuresFile = featuresFile
+        self.sampleRate = sampleRate
+        self.frames = frames
+        self.clippedBlocks = clippedBlocks
+        self.interrupted = interrupted
+        self.recordedAt = recordedAt
+        self.analysis = analysis
+    }
+
     public var duration: Double { sampleRate > 0 ? Double(frames) / sampleRate : 0 }
     public var clipped: Bool { clippedBlocks > 0 }
 }
