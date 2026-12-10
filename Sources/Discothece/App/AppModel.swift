@@ -31,8 +31,12 @@ final class AppModel {
     /// This build's Discogs app registration; nil means only a personal token can be used.
     let appKeys = DiscogsAppKeys.fromBundle()
     /// How the current account signed in (for the account form's wording).
-    private(set) var signedInWithOAuth = UserDefaults.standard.bool(forKey: SettingsKey.discogsSignedInWithOAuth) {
-        didSet { UserDefaults.standard.set(signedInWithOAuth, forKey: SettingsKey.discogsSignedInWithOAuth) }
+    private(set) var signedInWithOAuth = UserDefaults.standard.bool(forKey: SettingsKey.discogsSignedInWithOAuth)
+
+    /// Remembers how the owner signed in, so the wording is right before the Keychain is read.
+    private func setSignedInWithOAuth(_ value: Bool) {
+        signedInWithOAuth = value
+        UserDefaults.standard.set(value, forKey: SettingsKey.discogsSignedInWithOAuth)
     }
     @ObservationIgnored private var webSession: ASWebAuthenticationSession?
     @ObservationIgnored private let webAnchor = WebAuthAnchor()
@@ -175,7 +179,7 @@ final class AppModel {
             }
             let changedUser = username.caseInsensitiveCompare(me.username) != .orderedSame
             username = me.username
-            signedInWithOAuth = auth.isOAuth
+            setSignedInWithOAuth(auth.isOAuth)
             defaults.set(me.username, forKey: SettingsKey.discogsUsername)
             account = .signedIn(username: me.username)
             if changedUser { library.clear() }
@@ -203,7 +207,7 @@ final class AppModel {
 
     func signOut() {
         if !username.isEmpty { tokens.delete(for: username) }
-        signedInWithOAuth = false
+        setSignedInWithOAuth(false)
         account = .signedOut
     }
 
@@ -278,7 +282,7 @@ final class AppModel {
     /// A client using the saved token. Throws if the Keychain won't hand the token over.
     func discogsClient() throws -> DiscogsClient? {
         guard !username.isEmpty, let auth = try tokens.auth(for: username) else { return nil }
-        signedInWithOAuth = auth.isOAuth
+        setSignedInWithOAuth(auth.isOAuth)
         return DiscogsClient(auth: auth, keys: appKeys, limiter: limiter)
     }
 

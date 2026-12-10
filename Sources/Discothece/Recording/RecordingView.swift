@@ -82,12 +82,12 @@ private struct SessionView: View {
                         Text("Finding the needle drop and the run-out groove…").foregroundStyle(Theme.inkSoft)
                     }
                 case let .review(take): ReviewPanel(recording: recording, take: take)
-                case .finished: FinishedPanel(recording: recording)
+                case .finished: EditorView(recording: recording)
                 }
             }
             .padding(.horizontal, 36)
             .padding(.vertical, 28)
-            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: recording.phase == .finished ? 1400 : 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
         .toolbar {
@@ -427,45 +427,5 @@ struct TakeOverview: View {
         }
         .background(Theme.paperRaised, in: RoundedRectangle(cornerRadius: 4))
         .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Finished
-
-private struct FinishedPanel: View {
-    @Environment(AppModel.self) private var app
-    let recording: RecordingModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Every side is recorded")
-                .font(Theme.serif(30))
-                .foregroundStyle(Theme.ink)
-            Text("Next comes the editor, where you check the track boundaries before export. It arrives in the next build; your takes are saved and wait here until then.")
-                .foregroundStyle(Theme.inkSoft)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(spacing: 0) {
-                ForEach(recording.session.sides) { side in
-                    HStack {
-                        Text(side.label).foregroundStyle(Theme.ink)
-                        Spacer()
-                        if let take = recording.session.take(for: side.id), let a = take.analysis {
-                            if take.clipped {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                                    .accessibilityLabel("Clipped")
-                            }
-                            Text(clock(a.end(keepRunout: recording.keepRunout) - a.start))
-                                .font(Theme.mono(12))
-                                .foregroundStyle(Theme.inkSoft)
-                        }
-                        Button("Record again") { recording.recordAgain(side) }
-                            .controlSize(.small)
-                    }
-                    .padding(.vertical, 8)
-                    Divider().overlay(Theme.rule)
-                }
-            }
-            .frame(maxWidth: 520)
-        }
     }
 }

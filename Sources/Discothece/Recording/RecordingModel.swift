@@ -211,6 +211,11 @@ final class RecordingModel {
             for old in session.takes where old.sideId == take.sideId && old.id != take.id {
                 try? store.discard(old, from: &session)
             }
+            // New take, new markers: the old ones were for different audio.
+            if session.edits?[take.sideId] != nil {
+                session.edits?[take.sideId] = nil
+                try? store.save(session)
+            }
         }
         side = session.nextSide
         phase = side == nil ? .finished : .ready
@@ -237,5 +242,121 @@ final class RecordingModel {
 
     func deleteSession() throws {
         try store.delete(session)
+    }
+
+    // MARK: Editor
+
+    /// Hop features per side id, loaded when the editor opens.
+    private(set) var features: [String: HopFeatures] = [:]
+    private(set) var isPreparingEditor = false
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+
+    func take(for side: PlannedSide) -> Take? { session.take(for: side.id) }
+
+    func edit(for side: PlannedSide) -> SideEdit? { session.edits?[side.id] }
+
+    /// Loads features and makes suggestions for sides that have none yet.
+    func prepareEditor() async {
+        guard !isPreparingEditor else { return }
+        isPreparingEditor = true
+        defer { isPreparingEditor = false }
+        let session = self.session
+        let store = self.store
+        let keep = keepRunout
+        let loaded: [String: HopFeatures] = await Task.detached(priority: .userInitiated) {
+            var out: [String: HopFeatures] = [:]
+            for side in session.sides {
+                if let take = session.take(for: side.id), let f = store.features(of: take, in: session) { out[side.id] = f }
+            }
+            return out
+        }.value
+        features = loaded
+
+        var edits = self.session.edits ?? [:]
+        // Numeric tracklists: split the tracks over the sides by their recorded lengths.
+        if !self.session.unassignedTracks.isEmpty, self.session.trackCounts == nil {
+            let lengths = self.session.sides.map { side -> Double in
+                guard let a = self.session.take(for: side.id)?.analysis else { return 0 }
+                return a.end(keepRunout: keep) - a.start
+            }
+            self.session.trackCounts = self.session.proportionalTrackCounts(sideLengths: lengths)
+        }
+        let current = self.session
+        let missing = current.sides.filter { edits[$0.id] == nil && loaded[$0.id] != nil && current.take(for: $0.id) != nil }
+        let suggested: [String: SideEdit] = await Task.detached(priority: .userInitiated) {
+            var out: [String: SideEdit] = [:]
+            for side in missing {
+                out[side.id] = current.suggestEdit(for: side, take: current.take(for: side.id)!, features: loaded[side.id]!,
+                                                   keepRunout: keep)
+            }
+            return out
+        }.value
+        edits.merge(suggested) { old, _ in old }
+        self.session.edits = edits
+        saveNow()
+    }
+
+    /// Changes one side's markers or titles, and saves shortly after.
+    func edit(_ side: PlannedSide, _ change: (inout SideEdit) -> Void) {
+        guard var edit = session.edits?[side.id] else { return }
+        change(&edit)
+        session.edits?[side.id] = edit
+        scheduleSave()
+    }
+
+    /// Throws away the owner's markers for a side and suggests again.
+    func resuggest(_ side: PlannedSide) {
+        guard let take = session.take(for: side.id), let f = features[side.id] else { return }
+        session.edits?[side.id] = session.suggestEdit(for: side, take: take, features: f, keepRunout: keepRunout)
+        saveNow()
+    }
+
+    /// For numeric tracklists: one more or one fewer track on this side, taken from or given to
+    /// the next side (the last side trades with the one before).
+    func changeTrackCount(_ side: PlannedSide, by delta: Int) {
+        guard var counts = session.trackCounts, let i = session.sides.firstIndex(of: side), counts.count == session.sides.count,
+              counts.count > 1 else { return }
+        let j = i + 1 < counts.count ? i + 1 : i - 1
+        guard counts[i] + delta >= 1, counts[j] - delta >= 1 else { return }
+        counts[i] += delta
+        counts[j] -= delta
+        session.trackCounts = counts
+        resuggest(side)
+        resuggest(session.sides[j])
+    }
+
+    /// "Keep run-out groove" changed: sides whose end the owner hasn't moved follow it.
+    func keepRunoutChanged() {
+        let keep = keepRunout
+        for side in session.sides {
+            guard let a = session.take(for: side.id)?.analysis, var edit = session.edits?[side.id], !edit.endMoved else { continue }
+            let end = a.end(keepRunout: keep)
+            if end > (edit.boundaries.last ?? edit.start) + SideEdit.minimumSpacing {
+                edit.end = end
+                session.edits?[side.id] = edit
+            }
+        }
+        scheduleSave()
+    }
+
+    func audioURL(for side: PlannedSide) -> URL? {
+        session.take(for: side.id).map { store.url($0.audioFile, in: session) }
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            self?.saveNow()
+        }
+    }
+
+    private func saveNow() {
+        do {
+            try store.save(session)
+        } catch {
+            message = String(localized: "Couldn't save the session: \(error.localizedDescription)")
+        }
     }
 }
