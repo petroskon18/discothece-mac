@@ -174,6 +174,49 @@ public struct Exporter: Sendable {
         return record
     }
 
+    /// Makes a fresh iPod copy from the ALAC master next to it (brief §6.8). Works after the raw
+    /// takes are gone: chapters, tags and cover come from the master.
+    public func regenerateIPodCopy(master: URL, options: ExportOptions,
+                                   progress: @escaping @Sendable (ExportProgress) -> Void) async throws -> RegeneratedCopy {
+        guard let ffprobe = tools.ffprobe else { throw ExportError.toolsMissing("ffprobe is missing") }
+        guard tools.hasLoudnessFilters else { throw ExportError.toolsMissing("no ebur128 filter") }
+        guard let probe = try await ExportCheck.probe(master, ffprobe: ffprobe) else {
+            throw ExportError.checkFailed([String(localized: "the master couldn't be read")])
+        }
+        let duration = Double(probe.format.duration ?? "") ?? probe.albumChapters.last?.end ?? 0
+        let fm = FileManager.default
+        let folder = master.deletingLastPathComponent()
+        let work = folder.appendingPathComponent(".discothece-export-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: work) }
+
+        progress(ExportProgress(step: .measuring, fraction: 0))
+        let scan = try await runFFmpeg(ExportPlan.loudnessArguments(album: master, soxr: tools.hasSoxr), step: .measuring,
+                                       duration: duration, progress: progress)
+        guard let loudness = LoudnessMeasurement.parse(scan) else { throw ExportError.loudnessUnreadable }
+        let gain = loudness.gain(target: options.loudnessTarget, ceiling: options.truePeakCeiling)
+
+        let temp = work.appendingPathComponent("ipod.m4b")
+        progress(ExportProgress(step: .ipod, fraction: 0))
+        try await runFFmpeg(ExportPlan.regenerateArguments(master: master, hasCover: probe.hasCover, output: temp, gainDB: gain,
+                                                           soxr: tools.hasSoxr, audioToolbox: tools.hasAudioToolboxAAC),
+                            step: .ipod, duration: duration, progress: progress)
+        MP4Atoms.setEncoderTag(temp, to: AppInfo.displayName)
+
+        progress(ExportProgress(step: .checking, fraction: 0))
+        let problems = try await ExportCheck.problems(file: temp, ffprobe: ffprobe, chapters: probe.albumChapters,
+                                                      title: probe.format.tags?["title"], expectCodec: "aac",
+                                                      audiobook: true, cover: probe.hasCover)
+        guard problems.isEmpty else { throw ExportError.checkFailed(problems) }
+
+        progress(ExportProgress(step: .saving, fraction: 0))
+        let ipod = folder.appendingPathComponent(master.deletingPathExtension().lastPathComponent + ".m4b")
+        try Self.replace(ipod, with: temp)
+        progress(ExportProgress(step: .saving, fraction: 1))
+        return RegeneratedCopy(ipod: ipod, gainDB: gain, measuredLUFS: loudness.integratedLUFS,
+                               chapters: probe.albumChapters.count)
+    }
+
     /// Atomic replace: the old file stays until the new one is complete.
     static func replace(_ destination: URL, with source: URL) throws {
         let fm = FileManager.default
@@ -202,6 +245,13 @@ public struct Exporter: Sendable {
     static func lastLines(_ text: String) -> String {
         text.split(separator: "\n").suffix(3).joined(separator: " / ")
     }
+}
+
+public struct RegeneratedCopy: Sendable, Equatable {
+    public var ipod: URL
+    public var gainDB: Double
+    public var measuredLUFS: Double
+    public var chapters: Int
 }
 
 // MARK: - Sidecar
@@ -244,17 +294,29 @@ public struct ExportSidecar: Codable, Sendable, Equatable {
 public enum ExportCheck {
     public static func problems(file: URL, ffprobe: URL, plan: ExportPlan, expectCodec: String, audiobook: Bool,
                                 cover: Bool) async throws -> [String] {
-        let name = file.pathExtension
+        try await problems(file: file, ffprobe: ffprobe, chapters: plan.chapters,
+                           title: plan.tags.first(where: { $0.key == "title" })?.value,
+                           expectCodec: expectCodec, audiobook: audiobook, cover: cover)
+    }
+
+    public static func probe(_ file: URL, ffprobe: URL) async throws -> Probe? {
         let result = try await ProcessRunner.run(ffprobe, ["-v", "error", "-show_chapters", "-show_streams", "-show_format",
                                                            "-of", "json", file.path])
-        guard result.status == 0, let probe = try? JSONDecoder().decode(Probe.self, from: Data(result.stdout.utf8)) else {
+        guard result.status == 0 else { return nil }
+        return try? JSONDecoder().decode(Probe.self, from: Data(result.stdout.utf8))
+    }
+
+    public static func problems(file: URL, ffprobe: URL, chapters wantedChapters: [AlbumChapter], title: String?,
+                                expectCodec: String, audiobook: Bool, cover: Bool) async throws -> [String] {
+        let name = file.pathExtension
+        guard let probe = try await probe(file, ffprobe: ffprobe) else {
             return ["\(name): ffprobe couldn't read it"]
         }
         var problems: [String] = []
-        if probe.chapters.count != plan.chapters.count {
-            problems.append("\(name): \(probe.chapters.count) chapters instead of \(plan.chapters.count)")
+        if probe.chapters.count != wantedChapters.count {
+            problems.append("\(name): \(probe.chapters.count) chapters instead of \(wantedChapters.count)")
         } else {
-            for (found, wanted) in zip(probe.chapters, plan.chapters) {
+            for (found, wanted) in zip(probe.chapters, wantedChapters) {
                 if abs((Double(found.startTime) ?? -1) - wanted.start) > 0.05 {
                     problems.append("\(name): chapter “\(wanted.title)” starts at \(found.startTime) s")
                     break
@@ -273,7 +335,7 @@ public enum ExportCheck {
         }
         let tags = probe.format.tags ?? [:]
         if audiobook, tags["media_type"] != "2" { problems.append("\(name): not marked as an audiobook") }
-        if let title = plan.tags.first(where: { $0.key == "title" })?.value, tags["title"] != title {
+        if let title, tags["title"] != title {
             problems.append("\(name): album title tag missing")
         }
         if !MP4Atoms.hasQuickTimeChapterTrack(file) {
@@ -282,26 +344,35 @@ public enum ExportCheck {
         return problems
     }
 
-    struct Probe: Decodable {
-        var chapters: [Chapter]
-        var streams: [Stream]
-        var format: Format
+    public struct Probe: Decodable, Sendable {
+        public var chapters: [Chapter]
+        public var streams: [Stream]
+        public var format: Format
 
-        struct Chapter: Decodable {
-            var startTime: String
-            var tags: [String: String]?
-            enum CodingKeys: String, CodingKey { case startTime = "start_time", tags }
+        public struct Chapter: Decodable, Sendable {
+            public var startTime: String
+            public var endTime: String?
+            public var tags: [String: String]?
+            enum CodingKeys: String, CodingKey { case startTime = "start_time", endTime = "end_time", tags }
         }
 
-        struct Stream: Decodable {
-            var codecType: String?
-            var codecName: String?
-            var disposition: [String: Int]?
+        public var albumChapters: [AlbumChapter] {
+            chapters.map { AlbumChapter(title: $0.tags?["title"] ?? "", start: Double($0.startTime) ?? 0,
+                                        end: Double($0.endTime ?? "") ?? 0) }
+        }
+
+        public var hasCover: Bool { streams.contains { $0.disposition?["attached_pic"] == 1 } }
+
+        public struct Stream: Decodable, Sendable {
+            public var codecType: String?
+            public var codecName: String?
+            public var disposition: [String: Int]?
             enum CodingKeys: String, CodingKey { case codecType = "codec_type", codecName = "codec_name", disposition }
         }
 
-        struct Format: Decodable {
-            var tags: [String: String]?
+        public struct Format: Decodable, Sendable {
+            public var tags: [String: String]?
+            public var duration: String?
         }
     }
 }

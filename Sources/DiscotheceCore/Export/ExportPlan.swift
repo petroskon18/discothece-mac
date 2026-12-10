@@ -208,19 +208,35 @@ public struct ExportPlan: Codable, Sendable, Equatable {
     /// iPod copy: 44.1 kHz, one static gain, dithered to 16-bit, AAC 256 kbps, audiobook.
     public func ipodArguments(album: URL, chapters: URL, cover: URL?, output: URL, gainDB: Double,
                               soxr: Bool, audioToolbox: Bool) -> [String] {
+        ["-hide_banner", "-nostdin", "-y"] + inputs(album: album, chapters: chapters, cover: cover)
+            + Self.ipodAudioArguments(gainDB: gainDB, soxr: soxr, audioToolbox: audioToolbox)
+            + tagArguments(audiobook: true) + ["-f", "ipod", output.path]
+    }
+
+    /// Filter and encoder settings shared by export and "Regenerate iPod copy from master".
+    public static func ipodAudioArguments(gainDB: Double, soxr: Bool, audioToolbox: Bool) -> [String] {
         let gain = String(format: "%.2f", gainDB)
-        let filter = Self.resampleFilter(soxr: soxr)
+        let filter = resampleFilter(soxr: soxr)
             + ",volume=\(gain)dB:precision=double"
             + ",aresample=osf=s16:dither_method=triangular_hp"
-        var args = ["-hide_banner", "-nostdin", "-y"] + inputs(album: album, chapters: chapters, cover: cover)
-        args += ["-af", filter]
+        var args = ["-af", filter]
         if audioToolbox {
             args += ["-c:a", "aac_at", "-aac_at_mode", "cbr", "-b:a", "256k"]
         } else {
             // iPod Classic decoders can't handle Perceptual Noise Substitution (brief §6.7).
             args += ["-c:a", "aac", "-aac_pns", "0", "-b:a", "256k"]
         }
-        return args + tagArguments(audiobook: true) + ["-f", "ipod", output.path]
+        return args
+    }
+
+    /// iPod copy from an existing ALAC master: chapters, tags and cover all come from the master.
+    public static func regenerateArguments(master: URL, hasCover: Bool, output: URL, gainDB: Double,
+                                           soxr: Bool, audioToolbox: Bool) -> [String] {
+        var args = ["-hide_banner", "-nostdin", "-y", "-i", master.path, "-map", "0:a:0"]
+        if hasCover { args += ["-map", "0:v:0", "-c:v", "copy", "-disposition:v", "attached_pic"] }
+        args += ["-map_chapters", "0", "-map_metadata", "0"]
+        args += ipodAudioArguments(gainDB: gainDB, soxr: soxr, audioToolbox: audioToolbox)
+        return args + ["-metadata", "media_type=2", "-f", "ipod", output.path]
     }
 }
 

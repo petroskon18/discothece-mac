@@ -86,6 +86,22 @@ public actor DiscogsClient {
         try await get("/releases/\(id)")
     }
 
+    /// The copies of one release in the collection, with the folder each is in.
+    public func instances(username: String, releaseId: Int) async throws -> [CollectionInstance] {
+        let response: InstancesResponse = try await get("/users/\(username)/collection/releases/\(releaseId)")
+        return response.releases
+    }
+
+    /// Sets one custom field on one copy. Discogs answers 204. This is the only write the app makes
+    /// (the `Digitized` date, brief §6.2); folders are never changed.
+    public func setField(username: String, folderId: Int, releaseId: Int, instanceId: Int, fieldId: Int,
+                         value: String) async throws {
+        let path = "/users/\(username)/collection/folders/\(folderId)/releases/\(releaseId)/instances/\(instanceId)/fields/\(fieldId)"
+        let request = Self.makeRequest(method: "POST", path: path, query: [URLQueryItem(name: "value", value: value)],
+                                       token: nil)
+        _ = try await send(request)
+    }
+
     // MARK: Plumbing
 
     public func get<T: Decodable & Sendable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {

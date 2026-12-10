@@ -356,3 +356,23 @@ public struct DiscogsRelease: Codable, Sendable, Equatable {
         images.first { $0.type == "primary" } ?? images.first
     }
 }
+
+/// One copy of a release, from `GET /users/{username}/collection/releases/{release_id}`.
+public struct CollectionInstance: Codable, Sendable, Equatable {
+    public var instanceId: Int
+    public var folderId: Int
+
+    enum CodingKeys: String, CodingKey {
+        case instanceId = "instance_id"
+        case folderId = "folder_id"
+    }
+
+    public init(instanceId: Int, folderId: Int) {
+        self.instanceId = instanceId
+        self.folderId = folderId
+    }
+}
+
+struct InstancesResponse: Decodable, Sendable {
+    var releases: [CollectionInstance]
+}

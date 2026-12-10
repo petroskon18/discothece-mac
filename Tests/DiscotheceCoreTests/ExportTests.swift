@@ -203,6 +203,20 @@ func exportSession(rateA: Double = 96_000, rateB: Double = 96_000, framesA: Int6
             #expect(tags.stdout.contains("A2 · Two"))
         }
 
+        // Regenerating from the master gives the same chapters, tags and cover.
+        try FileManager.default.removeItem(at: record.ipod)
+        let regenerated = try await Exporter(tools: tools).regenerateIPodCopy(
+            master: record.master!, options: ExportOptions(outputFolder: out, makeMaster: true)) { _ in }
+        #expect(regenerated.ipod == record.ipod)
+        #expect(regenerated.chapters == 3)
+        #expect(abs(regenerated.gainDB - record.gainDB) < 0.3)
+        #expect(MP4Atoms.hasQuickTimeChapterTrack(regenerated.ipod))
+        let regenTags = try await ProcessRunner.run(ffprobe, ["-v", "error", "-show_entries",
+                                                              "format_tags=encoder,media_type,album", "-of", "json",
+                                                              regenerated.ipod.path])
+        #expect(regenTags.stdout.contains("\"media_type\": \"2\""))
+        #expect(regenTags.stdout.contains("\"encoder\": \"Discothēcē\""))
+
         // Without the master, only the iPod copy is made (and the old master isn't touched).
         let again = try await Exporter(tools: tools).export(
             plan, session: session, cover: nil, options: ExportOptions(outputFolder: out, makeMaster: false)) { _ in }
