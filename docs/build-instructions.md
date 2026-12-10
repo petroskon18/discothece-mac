@@ -44,7 +44,7 @@ Success = the owner puts a record on, presses Record, flips when told, confirms 
 | Needle drop | **Keep the needle-drop pop at the start of every side** (trim dead air before it, keep ~0.5 s of pre-roll). |
 | Outputs | **Both:** (a) lossless master, (b) iPod copy. |
 | Master | ALAC in `.m4a`, same chapters, tags and cover. Untouched audio (no normalisation). |
-| iPod copy | `.m4b` (audiobook) AAC-LC 256 kbps, 44.1 kHz/16-bit source, chapters, tags, cover. |
+| iPod copy | `.m4b` (audiobook) AAC-LC 128 kbps, 44.1 kHz/16-bit source, chapters, tags, cover. (Owner changed this from 256 kbps on 2026-12-10, to keep files small: about 40 MB per 40-minute LP.) |
 | Target device | **Stock iPod Classic**, synced via Finder/Apple Music. Rockbox may come later. |
 | Processing | Raw audio. Only **gentle loudness normalisation on the iPod copy** (static gain, no compression/limiting). |
 | Discogs write-back | Yes, via a **custom notes field named `Digitized`**, value = ISO date (e.g. `2026-12-09`). Do **not** move releases between folders. |
@@ -187,7 +187,7 @@ Reference prior art (MIT, Python): **VinylFlow** (`github.com/olimic1000/vinylfl
 6. **iPod copy (.m4b)**:
    - Resample to 44.1 kHz with good SRC (`-af aresample=resampler=soxr:precision=28` if available, otherwise Apple's converter), dither to 16-bit.
    - Measure loudness (`ebur128` filter, or `loudnorm` in analysis mode) → compute static gain (target −16 LUFS, TP ≤ −1 dBTP) → apply with `volume=`.
-   - Encode with **`aac_at`** (Apple AudioToolbox) at 256 kbps CBR/ABR. If only the native FFmpeg `aac` encoder is available, you **must** pass `-aac_pns 0` — iPod Classic decoders can't handle Perceptual Noise Substitution and play audible artefacts.
+   - Encode with **`aac_at`** (Apple AudioToolbox) at 128 kbps CBR/ABR. If only the native FFmpeg `aac` encoder is available, you **must** pass `-aac_pns 0` — iPod Classic decoders can't handle Perceptual Noise Substitution and play audible artefacts.
    - Mux as `.m4b` (`-f ipod` or `mp4` with `.m4b` extension), mark as audiobook: `-metadata media_type=2` (MP4 `stik` = Audiobook).
 7. **Tags (both files)**: title = album title; artist & album artist = Discogs artists (joined properly, strip Discogs' ` (2)` disambiguation suffixes); album; year/date; genre = first Discogs genre (styles into comment or grouping); comment = `Discogs release <id> — https://www.discogs.com/release/<id>`; encoder = `Discothēcē`; cover as attached picture (`-disposition:v attached_pic`). Note: FFmpeg ignores **global** tags from an ffmetadata file when muxing MP4 (known bug) — pass tags via `-metadata` flags, use the ffmetadata file only for chapters.
 8. **Chapters must work on the iPod.** iPods read **QuickTime-style chapter text tracks**; Nero `chpl` alone is not enough. After export, verify with `ffprobe -show_chapters` and inspect atoms. If FFmpeg's output doesn't carry a QuickTime chapter track, fall back to **mp4v2** (`mp4chaps --convert --chapter-qt` / `-Q`) or write the chapter track with `AVAssetWriter` + `AVTimedMetadataGroup`. The owner must test on the real iPod (Milestone 5 gate).
