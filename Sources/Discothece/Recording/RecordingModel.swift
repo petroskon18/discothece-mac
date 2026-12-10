@@ -368,7 +368,8 @@ final class RecordingModel {
         return ExportOptions(outputFolder: URL(fileURLWithPath: folder, isDirectory: true),
                              makeMaster: d.bool(forKey: SettingsKey.makeLosslessMaster),
                              loudnessTarget: d.double(forKey: SettingsKey.loudnessTargetLUFS),
-                             truePeakCeiling: SettingsDefault.truePeakCeiling)
+                             truePeakCeiling: SettingsDefault.truePeakCeiling,
+                             writeCueSheet: d.bool(forKey: SettingsKey.writeCueSheet))
     }
 
     func exportPlan(release: DiscogsRelease?) throws -> ExportPlan {

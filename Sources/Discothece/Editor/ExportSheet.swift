@@ -162,6 +162,9 @@ struct ExportSheet: View {
                 if let master = record.master {
                     Label(master.lastPathComponent, systemImage: "checkmark.circle.fill")
                 }
+                if let cue = record.cue {
+                    Label("\(cue.lastPathComponent) (for Rockbox, untested)", systemImage: "checkmark.circle.fill")
+                }
             }
             .foregroundStyle(Theme.ink)
             Text("\(record.chapters.count) chapters, \(clock(record.duration)). iPod copy gain \(signed(record.gainDB)) dB (measured \(String(format: "%.1f", record.measuredLUFS)) LUFS). Chapters, tags and artwork checked.")

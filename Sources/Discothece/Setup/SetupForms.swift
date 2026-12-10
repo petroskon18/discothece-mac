@@ -266,6 +266,7 @@ struct ExportSettingsForm: View {
     @AppStorage(SettingsKey.keepRunoutGroove) private var keepRunout = SettingsDefault.keepRunoutGroove
     @AppStorage(SettingsKey.loudnessTargetLUFS) private var loudness = SettingsDefault.loudnessTargetLUFS
     @AppStorage(SettingsKey.keepRawTakesDays) private var keepDays = SettingsDefault.keepRawTakesDays
+    @AppStorage(SettingsKey.writeCueSheet) private var writeCue = SettingsDefault.writeCueSheet
     @AppStorage(SettingsKey.digitizedFieldName) private var fieldName = SettingsDefault.digitizedFieldName
 
     var body: some View {
@@ -300,6 +301,10 @@ struct ExportSettingsForm: View {
             Text("One fixed gain for the whole album, never past −1 dBTP. No compression or limiting. The lossless master, if made, is never changed.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            Toggle(isOn: $writeCue) {
+                Text("Write a .cue sheet for Rockbox")
+                Text("A track list next to the .m4b for iPods running Rockbox. Not yet tried on Rockbox; the stock iPod uses the chapters and ignores it.")
+            }
         }
         Section("Discogs") {
             TextField("Custom field", text: $fieldName)
@@ -313,6 +318,9 @@ struct ExportSettingsForm: View {
                     Text("\(keepDays) days").font(Theme.mono(12))
                 }
             }
+            Text("The side recordings are kept after export so you can move track marks and export again. This many days after an album's last export, History offers to move them to the Trash. Nothing is deleted without asking.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
         }
     }
 

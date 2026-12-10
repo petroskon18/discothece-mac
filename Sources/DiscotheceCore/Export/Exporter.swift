@@ -5,13 +5,16 @@ public struct ExportOptions: Sendable, Equatable {
     public var makeMaster: Bool
     public var loudnessTarget: Double
     public var truePeakCeiling: Double
+    /// Also write a Rockbox `.cue` next to the `.m4b` (off by default).
+    public var writeCueSheet: Bool
 
     public init(outputFolder: URL, makeMaster: Bool, loudnessTarget: Double = SettingsDefault.loudnessTargetLUFS,
-                truePeakCeiling: Double = SettingsDefault.truePeakCeiling) {
+                truePeakCeiling: Double = SettingsDefault.truePeakCeiling, writeCueSheet: Bool = false) {
         self.outputFolder = outputFolder
         self.makeMaster = makeMaster
         self.loudnessTarget = loudnessTarget
         self.truePeakCeiling = truePeakCeiling
+        self.writeCueSheet = writeCueSheet
     }
 }
 
@@ -36,6 +39,8 @@ public struct ExportRecord: Codable, Sendable, Equatable {
     public var folder: URL
     public var master: URL?
     public var ipod: URL
+    /// The Rockbox cue sheet, when one was written.
+    public var cue: URL? = nil
     public var chapters: [AlbumChapter]
     public var duration: Double
     public var gainDB: Double
@@ -158,10 +163,20 @@ public struct Exporter: Sendable {
             try Self.replace(master!, with: masterTemp)
         }
         if let coverFile { try Self.replace(folder.appendingPathComponent("cover.jpg"), with: coverFile) }
+        var cue: URL?
+        if options.writeCueSheet {
+            let cueTemp = work.appendingPathComponent("album.cue")
+            // UTF-8 with a byte-order mark, which Rockbox needs to read non-ASCII titles.
+            try Data(([0xEF, 0xBB, 0xBF] as [UInt8]) + Array(plan.cueSheet(audioFileName: ipod.lastPathComponent).utf8))
+                .write(to: cueTemp)
+            cue = folder.appendingPathComponent(plan.baseName + ".cue")
+            try Self.replace(cue!, with: cueTemp)
+        }
 
-        let record = ExportRecord(exportedAt: Date(), folder: folder, master: master, ipod: ipod, chapters: plan.chapters,
+        var record = ExportRecord(exportedAt: Date(), folder: folder, master: master, ipod: ipod, chapters: plan.chapters,
                                   duration: plan.duration, gainDB: gain, measuredLUFS: loudness.integratedLUFS,
                                   encoder: tools.hasAudioToolboxAAC ? "aac_at" : "aac (PNS off)")
+        record.cue = cue
         // Everything a re-export needs, next to the files.
         let sidecar = ExportSidecar(session: session, plan: plan, export: record, options: SidecarOptions(options))
         let encoder = JSONEncoder()
@@ -260,11 +275,13 @@ public struct SidecarOptions: Codable, Sendable, Equatable {
     public var makeMaster: Bool
     public var loudnessTarget: Double
     public var truePeakCeiling: Double
+    public var writeCueSheet: Bool?
 
     init(_ o: ExportOptions) {
         makeMaster = o.makeMaster
         loudnessTarget = o.loudnessTarget
         truePeakCeiling = o.truePeakCeiling
+        writeCueSheet = o.writeCueSheet
     }
 }
 

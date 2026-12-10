@@ -141,6 +141,31 @@ public struct ExportPlan: Codable, Sendable, Equatable {
         return out
     }
 
+    /// A Rockbox cue sheet for the iPod copy (brief §6.9): one track per chapter. Untested on
+    /// Rockbox until the owner tries it. Times are MM:SS:FF at 75 frames a second.
+    public func cueSheet(audioFileName: String) -> String {
+        func tag(_ key: String) -> String { tags.first { $0.key == key }?.value ?? "" }
+        func quoted(_ value: String) -> String {
+            "\"" + value.replacingOccurrences(of: "\"", with: "'").replacingOccurrences(of: "\n", with: " ") + "\""
+        }
+        var out = "REM COMMENT \"Discothēcē; Discogs release \(releaseId)\"\n"
+        if let date = tags.first(where: { $0.key == "date" }) { out += "REM DATE \(date.value)\n" }
+        out += "PERFORMER \(quoted(tag("album_artist")))\n"
+        out += "TITLE \(quoted(tag("album")))\n"
+        out += "FILE \(quoted(audioFileName)) WAVE\n"
+        for (i, chapter) in chapters.enumerated() {
+            out += "  TRACK \(String(format: "%02d", i + 1)) AUDIO\n"
+            out += "    TITLE \(quoted(chapter.title))\n"
+            out += "    INDEX 01 \(Self.cueTime(chapter.start))\n"
+        }
+        return out
+    }
+
+    static func cueTime(_ seconds: Double) -> String {
+        let frames = Int((max(0, seconds) * 75).rounded())
+        return String(format: "%02d:%02d:%02d", frames / 75 / 60, frames / 75 % 60, frames % 75)
+    }
+
     static func escape(_ value: String) -> String {
         var out = ""
         for ch in value {

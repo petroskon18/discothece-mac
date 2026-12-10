@@ -17,6 +17,8 @@ public enum SettingsKey {
     public static let keepRunoutGroove = "export.keepRunoutGroove"
     public static let loudnessTargetLUFS = "export.loudnessTargetLUFS"
     public static let keepRawTakesDays = "storage.keepRawTakesDays"
+    /// Also write a Rockbox `.cue` sheet next to the iPod copy.
+    public static let writeCueSheet = "export.writeCueSheet"
 }
 
 public enum SettingsDefault {
@@ -27,6 +29,7 @@ public enum SettingsDefault {
     public static let loudnessTargetLUFS = -16.0
     public static let truePeakCeiling = -1.0
     public static let keepRawTakesDays = 30
+    public static let writeCueSheet = false
 
     /// `~/Music/Discothēcē`
     public static var outputFolder: URL {
@@ -45,6 +48,7 @@ public enum SettingsDefault {
             SettingsKey.keepRunoutGroove: keepRunoutGroove,
             SettingsKey.loudnessTargetLUFS: loudnessTargetLUFS,
             SettingsKey.keepRawTakesDays: keepRawTakesDays,
+            SettingsKey.writeCueSheet: writeCueSheet,
         ])
     }
 }

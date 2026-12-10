@@ -219,9 +219,32 @@ func exportSession(rateA: Double = 96_000, rateB: Double = 96_000, framesA: Int6
 
         // Without the master, only the iPod copy is made (and the old master isn't touched).
         let again = try await Exporter(tools: tools).export(
-            plan, session: session, cover: nil, options: ExportOptions(outputFolder: out, makeMaster: false)) { _ in }
+            plan, session: session, cover: nil,
+            options: ExportOptions(outputFolder: out, makeMaster: false, writeCueSheet: true)) { _ in }
         #expect(again.master == nil)
         #expect(FileManager.default.fileExists(atPath: record.master!.path))
+        #expect(record.cue == nil)
+        let cue = try Data(contentsOf: try #require(again.cue))
+        #expect(cue.prefix(3) == Data([0xEF, 0xBB, 0xBF]))
+        #expect(String(decoding: cue.dropFirst(3), as: UTF8.self).contains("FILE \"\(again.ipod.lastPathComponent)\" WAVE"))
+    }
+
+    @Test func cueSheetHasATrackPerChapter() throws {
+        let plan = try ExportPlan.make(session: exportSession(), release: DiscogsRelease(
+            id: 42, title: "Ride: \"Lonesome\"", year: 1999, artists: [DiscogsArtist(name: "Ελένη (2)")],
+            tracklist: [DiscogsTrack(position: "A1", title: "One"), DiscogsTrack(position: "A2", title: "Two"),
+                        DiscogsTrack(position: "B1", title: "Three")]),
+            takeURL: { URL(fileURLWithPath: "/takes").appendingPathComponent($0.audioFile) })
+        let cue = plan.cueSheet(audioFileName: "x.m4b")
+        #expect(cue.contains("PERFORMER \"Ελένη\"\n"))
+        #expect(cue.contains("TITLE \"Ride: 'Lonesome'\"\n"))
+        #expect(cue.contains("REM DATE 1999\n"))
+        #expect(cue.contains("FILE \"x.m4b\" WAVE\n"))
+        #expect(cue.components(separatedBy: "TRACK ").count - 1 == 3)
+        #expect(cue.contains("  TRACK 02 AUDIO\n    TITLE \"A2 · Two\"\n    INDEX 01 00:05:00\n"))
+        #expect(ExportPlan.cueTime(0) == "00:00:00")
+        #expect(ExportPlan.cueTime(61.5) == "01:01:38")
+        #expect(ExportPlan.cueTime(3_725.04) == "62:05:03")
     }
 
     @Test func atomsWithoutAChapterTrackAreRejected() async throws {
