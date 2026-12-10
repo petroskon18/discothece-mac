@@ -64,7 +64,7 @@ struct SeededRandom {
     /// Uniform in −1…1.
     mutating func next() -> Float {
         state = state &* 6364136223846793005 &+ 1442695040888963407
-        return Float(Int64(bitPattern: state >> 11) % 1_000_000) / 1_000_000
+        return Float(Int64(bitPattern: state) >> 11) / Float(1 << 52)
     }
 }
 

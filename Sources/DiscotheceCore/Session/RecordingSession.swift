@@ -65,6 +65,10 @@ public struct RecordingSession: Codable, Sendable, Equatable, Identifiable {
     /// Tracks Discogs didn't place on a side (numeric positions); assigned in the editor.
     public var unassignedTracks: [AlbumTrack]
     public var takes: [Take]
+    /// The editor's markers per side id (nil until the editor first opens).
+    public var edits: [String: SideEdit]?
+    /// The owner's split of `unassignedTracks` over the sides (nil: split evenly).
+    public var trackCounts: [Int]?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -107,7 +111,7 @@ public struct RecordingSession: Codable, Sendable, Equatable, Identifiable {
         return RecordingSession(
             releaseId: entry.releaseId, instanceId: entry.id, title: entry.title, artist: entry.artist,
             year: entry.year, coverURL: cover, sides: sides, unassignedTracks: unassigned, takes: [],
-            createdAt: Date(), updatedAt: Date())
+            edits: nil, trackCounts: nil, createdAt: Date(), updatedAt: Date())
     }
 }
 
