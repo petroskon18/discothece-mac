@@ -54,15 +54,39 @@ if [[ -f Config/discogs-app.env ]]; then
 fi
 /usr/libexec/PlistBuddy -c "Set :DiscogsConsumerKey $consumer_key" -c "Set :DiscogsConsumerSecret $consumer_secret" "$app/Contents/Info.plist"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
-cp Resources/Fonts/*.ttf "$app/Contents/Resources/Fonts/"
+cp Resources/Fonts/*.ttf Resources/Fonts/OFL.txt "$app/Contents/Resources/Fonts/"
 printf 'APPL????' > "$app/Contents/PkgInfo"
 
+# The LGPL FFmpeg from scripts/build-ffmpeg.sh, next to the app's own binary (FFmpegLocator looks
+# there first). Required for a release; optional for debug builds, which fall back to Homebrew.
+ffmpeg_dir=build/ffmpeg/universal
+bundled_ffmpeg=no
+if [[ -x $ffmpeg_dir/ffmpeg && -x $ffmpeg_dir/ffprobe ]]; then
+  cp $ffmpeg_dir/ffmpeg $ffmpeg_dir/ffprobe "$app/Contents/MacOS/"
+  mkdir -p "$app/Contents/Resources/FFmpeg"
+  cp build/ffmpeg/BUILD-INFO.txt build/ffmpeg/COPYING.LGPLv2.1 "$app/Contents/Resources/FFmpeg/"
+  bundled_ffmpeg=yes
+elif [[ $config == release ]]; then
+  echo "A release needs the bundled FFmpeg: run scripts/build-ffmpeg.sh first" >&2
+  exit 1
+fi
+cp LICENSE THIRD_PARTY_NOTICES.md "$app/Contents/Resources/" 2>/dev/null || true
+
+# Releases are signed ad hoc unless $SIGN_IDENTITY names a Developer ID: the local development
+# certificate means nothing on other Macs.
 identity=${SIGN_IDENTITY:-}
-if [[ -z $identity ]] && security find-certificate -c "Discothece Development" >/dev/null 2>&1; then
+if [[ -z $identity && $config != release ]] && security find-certificate -c "Discothece Development" >/dev/null 2>&1; then
   identity="Discothece Development"
 fi
-codesign --force --options runtime --timestamp=none \
+timestamp=--timestamp=none
+[[ $identity == "Developer ID"* ]] && timestamp=--timestamp
+# Nested executables first, each with the hardened runtime, then the app.
+for tool in ffmpeg ffprobe; do
+  [[ -f "$app/Contents/MacOS/$tool" ]] || continue
+  codesign --force --options runtime $timestamp --sign "${identity:--}" "$app/Contents/MacOS/$tool"
+done
+codesign --force --options runtime $timestamp \
   --entitlements Resources/Discothece.entitlements \
   --sign "${identity:--}" "$app"
-codesign --verify --strict "$app"
-echo "Built $app ($config, $version, signed: ${identity:-ad hoc}, Discogs sign-in: $([[ -n $consumer_key ]] && echo yes || echo token only))"
+codesign --verify --strict --deep "$app"
+echo "Built $app ($config, $version, signed: ${identity:-ad hoc}, FFmpeg bundled: $bundled_ffmpeg, Discogs sign-in: $([[ -n $consumer_key ]] && echo yes || echo token only))"

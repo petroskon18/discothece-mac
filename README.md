@@ -4,6 +4,17 @@ Companion to the [Discothēcē Android app](https://github.com/petroskon18/disco
 
 See `docs/build-instructions.md` for the full specification and `docs/design-notes.md` for the design.
 
+## Download
+
+Get the latest `.dmg` from [Releases](https://github.com/petroskon18/discothece-mac/releases). It runs on macOS 14 or later, on Apple Silicon and Intel, and includes FFmpeg.
+
+**Opening it the first time.** The app isn't notarized by Apple, so macOS stops it on first launch:
+
+1. Drag Discothēcē to Applications and open it. When macOS says it can't check the app, press **Done**.
+2. Open **System Settings → Privacy & Security**, scroll down and press **Open Anyway** next to Discothēcē. Confirm with your password or Touch ID.
+
+You do this once per version. On macOS 14 you can instead right-click the app, choose **Open**, and press **Open**. Because the app isn't signed with an Apple Developer ID, macOS may also ask again for audio input access after an update.
+
 ## How it works
 
 1. **Library.** Your Discogs collection as covers or a list, filtered by Not digitized / Digitized.
@@ -51,13 +62,13 @@ Discogs' API can't create fields, which is why this step is manual. If you'd rat
 
 ### 3. FFmpeg
 
-The app uses FFmpeg to join, encode and tag the audio. Install it with [Homebrew](https://brew.sh):
+The app uses FFmpeg to join, encode and tag the audio. Building from source? Install it with [Homebrew](https://brew.sh):
 
 ```bash
 brew install ffmpeg
 ```
 
-The app finds it in `/opt/homebrew/bin` or `/usr/local/bin`, and **Set up** shows what it found. The iPod copy uses Apple's AAC encoder (`aac_at`), which Homebrew's FFmpeg includes. A build without it falls back to FFmpeg's own AAC encoder, with the setting the iPod Classic needs.
+The downloaded app has its own copy of FFmpeg, so you can skip this step. Builds from source look for FFmpeg in `/opt/homebrew/bin` or `/usr/local/bin`, and **Set up** shows what it found. The iPod copy uses Apple's AAC encoder (`aac_at`), which Homebrew's FFmpeg includes. A build without it falls back to FFmpeg's own AAC encoder, with the setting the iPod Classic needs.
 
 ### 4. Settings worth knowing
 
@@ -92,7 +103,9 @@ Xcode isn't required: the app is a Swift package built with the Command Line Too
 ```bash
 scripts/test.sh             # unit tests (Swift Testing)
 scripts/run.sh              # build build/Discothēcē.app and open it
-scripts/bundle.sh release   # universal release build
+scripts/build-ffmpeg.sh     # LGPL universal FFmpeg for bundling (downloads the FFmpeg source)
+scripts/bundle.sh release   # universal release build with FFmpeg inside
+scripts/make-dmg.sh         # release build packed into build/Discothece-<version>.dmg
 ```
 
 It's worth running `scripts/make-dev-cert.sh` once. It makes a local self-signed "Discothece Development" certificate that `bundle.sh` then signs with. Without it, every build is signed ad hoc and macOS asks for audio input access again after each rebuild.
@@ -116,4 +129,4 @@ Without that file, the app still builds and offers personal-token sign-in only.
 
 ## Licence
 
-MIT. Data provided by Discogs. Not affiliated with Discogs or Apple.
+MIT. The bundled FFmpeg is LGPL and the fonts are OFL: see `THIRD_PARTY_NOTICES.md`. Data provided by Discogs. Not affiliated with Discogs or Apple. Contributions welcome: see `CONTRIBUTING.md`.
