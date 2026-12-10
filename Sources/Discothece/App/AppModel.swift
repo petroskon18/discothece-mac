@@ -328,6 +328,8 @@ final class AppModel {
         await refreshPendingWriteBacks()
         guard !pendingWriteBacks.isEmpty, case .signedIn = account,
               let client = try? discogsClient() else { return }
+        // The field may have been added on discogs.com since the last sync: look again first.
+        if library.digitizedFieldId == nil { await library.recheckDigitizedField(client: client) }
         let outcomes = await writeBack.process(client: client, username: username, fieldId: library.digitizedFieldId)
         for outcome in outcomes {
             switch outcome {

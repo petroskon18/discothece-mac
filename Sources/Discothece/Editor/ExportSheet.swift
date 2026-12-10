@@ -138,7 +138,9 @@ struct ExportSheet: View {
                             .foregroundStyle(i < current ? Theme.brass : i == current ? Theme.accent : Theme.inkSoft.opacity(0.5))
                         Text(step.label).foregroundStyle(i <= current ? Theme.ink : Theme.inkSoft)
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(step.label)
+                    .accessibilityValue(i < current ? Text("Done") : i == current ? Text("In progress") : Text("Waiting"))
                 }
             }
             ProgressView(value: (Double(current) + progress.fraction) / Double(steps.count))

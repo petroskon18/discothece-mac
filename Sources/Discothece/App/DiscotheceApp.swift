@@ -21,6 +21,13 @@ struct DiscotheceApp: App {
         .defaultSize(width: 1100, height: 740)
         .commands {
             SidebarCommands()
+            CommandGroup(before: .sidebar) {
+                Button("as Covers") { model.library.viewStyle = .covers }
+                    .keyboardShortcut("1", modifiers: .command)
+                Button("as List") { model.library.viewStyle = .list }
+                    .keyboardShortcut("2", modifiers: .command)
+                Divider()
+            }
         }
 
         Settings {

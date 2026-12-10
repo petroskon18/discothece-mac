@@ -94,7 +94,8 @@ struct HistoryView: View {
             }
             .padding(12)
             .background(Theme.paperRaised, in: RoundedRectangle(cornerRadius: 4))
-            .confirmationDialog("Move the raw recordings of \(due.count) albums to the Trash?",
+            .confirmationDialog(due.count == 1 ? String(localized: "Move the raw recordings of “\(due[0].title)” to the Trash?")
+                                               : String(localized: "Move the raw recordings of \(due.count) albums to the Trash?"),
                                 isPresented: $confirmCleanup, titleVisibility: .visible) {
                 Button("Move to Trash") { remove(due) }
                 Button("Cancel", role: .cancel) {}

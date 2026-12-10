@@ -134,7 +134,7 @@ struct RootView: View {
                     Label("List", systemImage: "list.bullet").tag(LibraryModel.ViewStyle.list)
                 }
                 .pickerStyle(.segmented)
-                .help("Covers or list")
+                .help("Covers (⌘1) or list (⌘2)")
 
                 Button {
                     Task { await model.refreshLibrary() }

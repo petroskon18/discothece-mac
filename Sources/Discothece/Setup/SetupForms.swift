@@ -145,6 +145,9 @@ struct FFmpegStatusView: View {
             Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .foregroundStyle(ok ? Theme.brass : Color.orange)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(text))
+        .accessibilityValue(ok ? Text("Available") : Text("Missing"))
     }
 
     private func sourceName(_ source: FFmpegTools.Source) -> String {
@@ -384,11 +387,11 @@ struct DigitizedFieldForm: View {
     private var instructions: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Discogs only lets you add it on the website:")
-            Text("1. On discogs.com, open your **Collection**.")
-            Text("2. Open **Settings** (the gear) → **Customize Collection Fields**, or *Notes fields*.")
-            Text("3. Add a field of type **Text**, named **\(fieldName)**, and save.")
-            Text("4. Come back here and press **Check again**.")
-            Link("Open my collection on Discogs", destination: URL(string: "https://www.discogs.com/my")!)
+            Text("1. On discogs.com, open **Manage Custom Fields** (link below).")
+            Text("2. Press **Add Field**, name it **\(fieldName)** and set the type to **Text Area**.")
+            Text("3. Press **Save Changes**, then come back here and press **Check again**.")
+            Link("Open Manage Custom Fields on Discogs",
+                 destination: URL(string: "https://www.discogs.com/settings/collection-fields")!)
                 .foregroundStyle(Theme.accentText)
         }
         .fixedSize(horizontal: false, vertical: true)

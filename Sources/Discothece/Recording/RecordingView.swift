@@ -172,6 +172,8 @@ private struct SideStrip: View {
 private struct ReadyPanel: View {
     @Environment(AppModel.self) private var app
     let recording: RecordingModel
+    /// Holds key focus so R starts the side (brief §6.10) without stealing R from the search field.
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -197,6 +199,7 @@ private struct ReadyPanel: View {
                     Label("Record side", systemImage: "record.circle.fill")
                         .padding(.horizontal, 6)
                 }
+                .help("Record side (R or Return)")
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
@@ -206,6 +209,15 @@ private struct ReadyPanel: View {
                 }
             }
         }
+        .focusable()
+        .focusEffectDisabled()
+        .focused($focused)
+        .onKeyPress(characters: CharacterSet(charactersIn: "rR")) { _ in
+            guard app.selectedDevice != nil else { return .ignored }
+            Task { await app.recordSide() }
+            return .handled
+        }
+        .onAppear { focused = true }
         .task {
             await app.startListening()
         }
