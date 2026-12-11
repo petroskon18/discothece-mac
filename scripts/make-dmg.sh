@@ -32,5 +32,5 @@ EOF
 
 hdiutil create -volname "Discothēcē $version" -srcfolder $stage -fs HFS+ -format UDZO -ov "$dmg" >/dev/null
 rm -rf $stage
-shasum -a 256 "$dmg" | tee "$dmg.sha256"
+(cd "$(dirname "$dmg")" && shasum -a 256 "$(basename "$dmg")") | tee "$dmg.sha256"
 ls -lh "$dmg"
