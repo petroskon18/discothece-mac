@@ -6,3 +6,4 @@ DerivedData/
 *.xcuserstate
 xcuserdata/
 Config/discogs-app.env
+Config/discogs-app-release.env

@@ -124,6 +124,7 @@ Notes on building without Xcode (all handled by `scripts/env.sh`):
 1. On discogs.com, open **Settings → Developers → Create an Application** and set the callback URL to `discothece://oauth`.
 2. Copy `Config/discogs-app.env.example` to `Config/discogs-app.env` and fill in the consumer key and secret. That file is git-ignored.
 3. `scripts/bundle.sh` puts the values into the app's Info.plist.
+4. Release builds (`scripts/bundle.sh release`, `scripts/make-dmg.sh`) read `Config/discogs-app-release.env` instead. Register a separate app for builds you publish: anyone can read the key out of a published app, and a separate one can be revoked without touching your own.
 
 Without that file, the app still builds and offers personal-token sign-in only.
 

@@ -46,12 +46,19 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Fonts"
 cp "$binary" "$app/Contents/MacOS/Discothece"
 sed -e "s/__VERSION__/$version/" -e "s/__BUILD__/$build_number/" Resources/Info.plist > "$app/Contents/Info.plist"
-# Discogs app key and secret for "Sign in with Discogs", from the git-ignored Config/discogs-app.env.
-# Without it the build still works, with personal-token sign-in only.
+# Discogs app key and secret for "Sign in with Discogs", from a git-ignored file:
+#   debug builds:   Config/discogs-app.env          (your own development app)
+#   release builds: Config/discogs-app-release.env  (a separate app for published builds, which
+#                   anyone can read the key out of; never falls back to the development app)
+# Without the file the build still works, with personal-token sign-in only.
+discogs_env=Config/discogs-app.env
+[[ $config == release ]] && discogs_env=Config/discogs-app-release.env
 consumer_key="" consumer_secret=""
-if [[ -f Config/discogs-app.env ]]; then
-  consumer_key=$(sed -n 's/^DISCOGS_CONSUMER_KEY=//p' Config/discogs-app.env | tr -d '[:space:]')
-  consumer_secret=$(sed -n 's/^DISCOGS_CONSUMER_SECRET=//p' Config/discogs-app.env | tr -d '[:space:]')
+if [[ -f $discogs_env ]]; then
+  consumer_key=$(sed -n 's/^DISCOGS_CONSUMER_KEY=//p' $discogs_env | tr -d '[:space:]')
+  consumer_secret=$(sed -n 's/^DISCOGS_CONSUMER_SECRET=//p' $discogs_env | tr -d '[:space:]')
+elif [[ $config == release ]]; then
+  echo "Note: no $discogs_env, so this release offers personal-token sign-in only" >&2
 fi
 /usr/libexec/PlistBuddy -c "Set :DiscogsConsumerKey $consumer_key" -c "Set :DiscogsConsumerSecret $consumer_secret" "$app/Contents/Info.plist"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
