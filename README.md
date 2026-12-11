@@ -1,12 +1,37 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/mark-dark.svg">
+  <img src="docs/brand/mark-light.svg" alt="" width="56">
+</picture>
+
 # Discothēcē for Mac
 
-Companion to the [Discothēcē Android app](https://github.com/petroskon18/discothece). Pick a record from your Discogs collection, record it side by side from a turntable, and get one album file per record with a chapter per song, tags and cover art: a lossless ALAC master and an iPod Classic copy (`.m4b`, filed under Audiobooks).
+**Record your vinyl into albums you can carry.** Pick a record from your Discogs collection, play it side by side into your Mac, and get one album file per record: a lossless master for your library and an audiobook-style copy for the iPod Classic, with a chapter for every song.
 
-See `docs/build-instructions.md` for the full specification and `docs/design-notes.md` for the design.
+[![Latest release](https://img.shields.io/github/v/release/petroskon18/discothece-mac?label=download&color=7A2E2A)](https://github.com/petroskon18/discothece-mac/releases/latest)
+![macOS 14 or later](https://img.shields.io/badge/macOS-14%2B-2A2420)
+![Apple Silicon and Intel](https://img.shields.io/badge/Apple%20Silicon%20%2B%20Intel-universal-2A2420)
+[![CI](https://github.com/petroskon18/discothece-mac/actions/workflows/ci.yml/badge.svg)](https://github.com/petroskon18/discothece-mac/actions/workflows/ci.yml)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-B08D57)](LICENSE)
+
+![Your Discogs collection as a wall of covers](docs/screenshots/library.jpg)
+
+## One library, two apps
+
+Discothēcē is a pair of apps around one record collection, with Discogs as the catalogue they share.
+
+| | [Discothēcē for Android](https://github.com/petroskon18/discothece) | **Discothēcē for Mac** |
+|---|---|---|
+| **Job** | Catalogue | Digitize |
+| **How** | Scan barcodes record after record, or photograph labels, and add them to Discogs in one go | Record each side from your turntable and turn it into tagged album files |
+| **Writes to Discogs** | New copies, folders, ratings, conditions, notes | Only the date in a `Digitized` field |
+
+Use the phone at the shelf to get your records into Discogs. Then use the Mac at the turntable, with the same collection already waiting in its library. The **Not digitized** filter shows what's left to record.
+
+The name is built like *bibliothēcē*, a library of books: *discothēcē* is a library of records. The mark is its D, a record halfway out of its sleeve.
 
 ## Download
 
-Get the latest `.dmg` from [Releases](https://github.com/petroskon18/discothece-mac/releases). It runs on macOS 14 or later, on Apple Silicon and Intel, and includes FFmpeg.
+Get the `.dmg` from [Releases](https://github.com/petroskon18/discothece-mac/releases/latest). It runs on macOS 14 or later, on Apple Silicon and Intel, and includes everything it needs, FFmpeg too.
 
 **Opening it the first time.** The app isn't notarized by Apple, so macOS stops it on first launch:
 
@@ -17,23 +42,58 @@ You do this once per version. On macOS 14 you can instead right-click the app, c
 
 ## How it works
 
-1. **Library.** Your Discogs collection as covers or a list, filtered by Not digitized / Digitized.
-2. **Record.** Choose a record and press Start recording. Put on each side when asked and press **Record side** (or R). Recording stops by itself a few seconds into the run-out groove. Each side is its own take, so flipping the record is never recorded. The silence before the needle drop is trimmed; the drop itself is kept.
-3. **Check the track marks.** The app suggests where each song starts, from the Discogs track lengths when there are any and from the quiet gaps between songs otherwise. You can then drag the marks, listen around them and fix the titles.
-4. **Export.** You get one album folder in `~/Music/Discothēcē/` containing:
-   - `Artist - Album (Year).m4a`, the lossless master (ALAC, untouched audio). You can turn this off.
-   - `Artist - Album (Year).m4b`, the iPod copy (AAC 256 kbps, 44.1 kHz). It gets one gentle, fixed loudness gain towards −16 LUFS, with no compression.
-   - `cover.jpg` and `session.json`, which a re-export needs.
-   - optionally, a `.cue` sheet for Rockbox.
-5. **Afterwards.**
-   - The iPod copy can go straight into Apple Music. Sync your iPod in Finder and the album appears under Audiobooks.
-   - Today's date is written to the record's **Digitized** field on Discogs. That is the app's only write to Discogs, and it never moves records between folders.
+**1. Pick a record.** Your Discogs collection appears as covers or a list, with the tracklist, sides and track lengths of every release.
 
-**History** lists every exported album. From there you can:
-- edit the marks and export again;
-- regenerate the iPod copy from the master;
-- add the album to Apple Music;
-- tidy up old raw recordings.
+![A release with its tracklist split into sides](docs/screenshots/record.png)
+
+**2. Record it side by side.** Press **Record side** (or R) and drop the needle. Recording stops by itself a few seconds into the run-out groove, so you only flip the record and press again. Each side is its own take: the flip is never recorded. The silence before the needle drop is trimmed; the drop itself is kept.
+
+**3. Check the track marks.** The app suggests where each song starts, from the Discogs track lengths when there are any and from the quiet gaps between songs otherwise. Drag a mark, listen three seconds either side of it, fix a title.
+
+![The waveform editor with a chapter mark on every song](docs/screenshots/editor.png)
+
+**4. Export.** One album folder in `~/Music/Discothēcē/`:
+
+- `Artist - Album (Year).m4b`, the **iPod copy** (see below).
+- `Artist - Album (Year).m4a`, the **lossless master**: ALAC, the audio untouched. You can turn this off.
+- `cover.jpg` and `session.json`, which a re-export needs, and optionally a `.cue` sheet for Rockbox.
+
+![The export sheet: an iPod copy, a lossless master, and everything a re-export needs](docs/screenshots/export.png)
+
+Afterwards, today's date goes into the record's **Digitized** field on Discogs, so the library (and your collection on discogs.com) shows what's done. That's the app's only write to Discogs, and it never moves records between folders.
+
+## On your iPod
+
+The iPod copy is made for the iPod Classic's **audiobook** shelf rather than its music library, because a record is one long piece you listen to from the start:
+
+- **One file per album, a chapter per song.** The tracks play exactly as the record does, with nothing cut or padded between them, while you can still skip from song to song.
+- **It remembers where you stopped**, like any audiobook, and it stays out of shuffle.
+- **Cover, artist, album and year tags**, and a gentle, fixed loudness gain towards −16 LUFS so records sit at similar levels. No compression or limiting.
+- AAC 256 kbps at 44.1 kHz, encoded with Apple's own AAC encoder.
+
+The chapters of the exported *Ride Lonesome*, read back with `ffprobe`:
+
+```
+ 0:00  A1 · Ride Lonesome            24:25  B8 · Slow Canyon
+ 4:22  A2 · Run Away                 28:42  B9 · It Ends Right Here
+ 7:58  A3 · In The Night             31:40  B10 · Falling Through My Hands
+10:56  A4 · Failed Words             36:12  B11 · If You Don't Know What Love Is
+14:25  A5 · Bleed                    42:00  B12 · Beyond The Light
+17:42  A6 · Disappearing Act
+20:42  A7 · For Your Love
+```
+
+**Getting it onto the iPod.** The app adds the copy to Apple Music for you (it asks once for permission). Plug in the iPod, sync it in Finder, and the album is under **Audiobooks**. Before an export is marked done, its chapters, tags and artwork are checked with `ffprobe`.
+
+![Export done: both files checked, with a short checklist for the iPod](docs/screenshots/exported.png)
+
+**History** keeps every album you've exported. From there you can move marks and export again, regenerate the iPod copy from the master (after changing the loudness target, say), add it to Apple Music, or tidy away the raw side recordings once you're happy.
+
+![History: re-export, regenerate the iPod copy, add to Apple Music](docs/screenshots/history.png)
+
+Running **Rockbox** instead? Turn on **Write a .cue sheet for Rockbox** in Settings and each album also gets a `.cue` file with the same chapters (not yet tried on a Rockbox player).
+
+*The screenshots use a demo recording generated for this page.*
 
 ## Setting up
 
