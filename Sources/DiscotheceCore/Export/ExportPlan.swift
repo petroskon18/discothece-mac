@@ -224,9 +224,10 @@ public struct ExportPlan: Codable, Sendable, Equatable {
              : "aresample=44100:filter_size=64:phase_shift=10:cutoff=0.97"
     }
 
-    /// EBU R128 scan of the iPod version's audio, before gain.
+    /// EBU R128 scan of the iPod version's audio, before gain. `-vn`: a master's cover art would
+    /// otherwise need a video encoder for the null output, which the bundled FFmpeg leaves out.
     public static func loudnessArguments(album: URL, soxr: Bool) -> [String] {
-        ["-hide_banner", "-nostdin", "-nostats", "-i", album.path,
+        ["-hide_banner", "-nostdin", "-nostats", "-i", album.path, "-vn",
          "-af", resampleFilter(soxr: soxr) + ",ebur128=peak=true:framelog=quiet", "-f", "null", "-"]
     }
 

@@ -46,7 +46,7 @@ components=(
 )
 common=(
   --disable-autodetect --enable-audiotoolbox
-  --disable-doc --disable-ffplay --disable-network --disable-avdevice --disable-postproc
+  --disable-doc --disable-ffplay --disable-network --disable-avdevice
   --disable-debug --enable-stripping
   --enable-pic --enable-static --disable-shared
 )
@@ -62,9 +62,9 @@ build_arch() {
   rm -rf $root/work-$arch && mkdir -p $root/work-$arch $out
   tar -xf $tarball -C $root/work-$arch
   pushd $root/work-$arch/ffmpeg-$VERSION >/dev/null
-  ./configure --prefix="$PWD/../install" --cc="clang -arch $arch" \
+  ./configure --prefix=/usr/local --cc="clang -arch $arch" \
     --extra-cflags="$cflags" --extra-ldflags="$cflags" \
-    "${common[@]}" "${components[@]}" "${extra[@]}" > ../configure.log
+    "${common[@]}" "${components[@]}" "${extra[@]}" > ../configure.log || { tail -20 ../configure.log >&2; exit 1; }
   grep -q "^License: LGPL" ../configure.log || { echo "Not an LGPL build ($arch)" >&2; exit 1; }
   make -j"$(sysctl -n hw.ncpu)" ffmpeg ffprobe > ../make.log 2>&1 || { tail -40 ../make.log >&2; exit 1; }
   cp ffmpeg ffprobe "$OLDPWD/$out/"

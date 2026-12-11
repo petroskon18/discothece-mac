@@ -27,11 +27,12 @@ build_number=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 app="build/Discothēcē.app"
 
 if [[ $config == release ]]; then
+  # One scratch folder per architecture: newer SwiftPM puts both in the same Products folder.
   for arch in arm64 x86_64; do
-    build_quietly -c release --arch $arch
+    build_quietly -c release --arch $arch --scratch-path .build/release-$arch
   done
-  bin_arm=$(swift build -c release --arch arm64 --show-bin-path "${SWIFT_EXTRA[@]}")
-  bin_x86=$(swift build -c release --arch x86_64 --show-bin-path "${SWIFT_EXTRA[@]}")
+  bin_arm=$(swift build -c release --arch arm64 --scratch-path .build/release-arm64 --show-bin-path "${SWIFT_EXTRA[@]}")
+  bin_x86=$(swift build -c release --arch x86_64 --scratch-path .build/release-x86_64 --show-bin-path "${SWIFT_EXTRA[@]}")
   binary=build/Discothece-universal
   mkdir -p build
   lipo -create "$bin_arm/Discothece" "$bin_x86/Discothece" -output $binary

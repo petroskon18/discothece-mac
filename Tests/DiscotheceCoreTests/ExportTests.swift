@@ -144,8 +144,19 @@ func exportSession(rateA: Double = 96_000, rateB: Double = 96_000, framesA: Int6
 
 /// Runs the real FFmpeg on a short synthetic album (brief §8, "Export tests").
 @Suite(.serialized) struct FFmpegExportTests {
+    /// FFmpeg as the app finds it, or the build in $DISCOTHECE_TEST_FFMPEG_DIR (to test the one
+    /// scripts/build-ffmpeg.sh makes before it is bundled).
+    static func tools() async -> FFmpegTools? {
+        if let dir = ProcessInfo.processInfo.environment["DISCOTHECE_TEST_FFMPEG_DIR"] {
+            let url = URL(fileURLWithPath: dir, isDirectory: true)
+            return await FFmpegLocator.inspect(ffmpeg: url.appendingPathComponent("ffmpeg"),
+                                               ffprobe: url.appendingPathComponent("ffprobe"), source: .other)
+        }
+        return await FFmpegLocator.locate()
+    }
+
     @Test func exportsBothFilesWithChaptersTagsAndCover() async throws {
-        guard let tools = await FFmpegLocator.locate(), tools.isUsable, let ffprobe = tools.ffprobe else {
+        guard let tools = await Self.tools(), tools.isUsable, let ffprobe = tools.ffprobe else {
             print("FFmpeg not found; skipping the export test")
             return
         }
@@ -153,18 +164,20 @@ func exportSession(rateA: Double = 96_000, rateB: Double = 96_000, framesA: Int6
         let takes = root.appendingPathComponent("takes", isDirectory: true)
         try FileManager.default.createDirectory(at: takes, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        // Test tones and the cover come from lavfi, which the slim bundled build leaves out.
+        let maker = await FFmpegLocator.locate()?.ffmpeg ?? tools.ffmpeg
 
         // Side A at 96 kHz (12 s), side B at 48 kHz (9 s): tones, quiet enough that the gain is positive.
         for (name, rate, seconds, freq) in [("a.caf", 96_000, 12, 440), ("b.caf", 48_000, 9, 660)] {
-            let r = try await ProcessRunner.run(tools.ffmpeg, [
+            let r = try await ProcessRunner.run(maker, [
                 "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
                 "-i", "sine=frequency=\(freq):sample_rate=\(rate):duration=\(seconds)",
                 "-af", "volume=-12dB", "-ac", "2", "-c:a", "pcm_s24le", takes.appendingPathComponent(name).path])
             #expect(r.status == 0)
         }
         let coverURL = root.appendingPathComponent("c.jpg")
-        _ = try await ProcessRunner.run(tools.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
-                                                       "-i", "color=c=red:s=300x300:d=1", "-frames:v", "1", coverURL.path])
+        _ = try await ProcessRunner.run(maker, ["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+                                                "-i", "color=c=red:s=300x300:d=1", "-frames:v", "1", coverURL.path])
         let cover = try Data(contentsOf: coverURL)
 
         let session = exportSession(rateA: 96_000, rateB: 48_000)
