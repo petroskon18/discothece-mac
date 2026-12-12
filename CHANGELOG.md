@@ -16,6 +16,7 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 - A Digitized date queued while an earlier one was being sent is no longer lost.
 - If Discogs can't find the Digitized field, the date waits and the field is looked up again, instead of being dropped as "no longer in your collection".
 - Dates waiting for one Discogs account are kept when another account signs in, instead of being dropped.
+- The release build no longer carries the folder it was built in (debug symbols are stripped).
 
 ## 1.0.0 — 2026-12-11
 

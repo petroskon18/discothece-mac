@@ -36,6 +36,8 @@ if [[ $config == release ]]; then
   binary=build/Discothece-universal
   mkdir -p build
   lipo -create "$bin_arm/Discothece" "$bin_x86/Discothece" -output $binary
+  # Drop the debug map: it names every object file by its absolute build path (the builder's home folder).
+  strip -S -x $binary
 else
   build_quietly
   binary="$(swift build --show-bin-path "${SWIFT_EXTRA[@]}")/Discothece"
