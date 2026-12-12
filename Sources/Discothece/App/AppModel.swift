@@ -311,7 +311,7 @@ final class AppModel {
     func didExport(_ session: RecordingSession, _ record: ExportRecord) {
         historyVersion += 1
         let job = WriteBackJob(instanceId: session.instanceId, releaseId: session.releaseId, title: session.title,
-                               value: digitizedDate(record.exportedAt))
+                               value: digitizedDate(record.exportedAt), username: username.isEmpty ? nil : username)
         Task {
             try? await writeBack.enqueue(job)
             await processWriteBacks()
@@ -331,6 +331,11 @@ final class AppModel {
         // The field may have been added on discogs.com since the last sync: look again first.
         if library.digitizedFieldId == nil { await library.recheckDigitizedField(client: client) }
         let outcomes = await writeBack.process(client: client, username: username, fieldId: library.digitizedFieldId)
+        // A stale field id (the field was deleted or recreated on Discogs): look it up again, so the
+        // next attempt uses the new one, or the setup screen says it's missing.
+        if outcomes.contains(where: { if case .fieldNotFound = $0 { true } else { false } }) {
+            await library.recheckDigitizedField(client: client)
+        }
         for outcome in outcomes {
             switch outcome {
             case let .written(job):
@@ -338,15 +343,16 @@ final class AppModel {
                 await library.markDigitized(instanceId: job.instanceId, value: job.value)
             case let .dropped(_, reason):
                 writeBackNotice = reason
-            case .deferred:
+            case .deferred, .fieldNotFound:
                 break
             }
         }
         await refreshPendingWriteBacks()
     }
 
+    /// Only the signed-in account's jobs: another account's wait, untouched, until it signs in again.
     func refreshPendingWriteBacks() async {
-        pendingWriteBacks = await writeBack.pending
+        pendingWriteBacks = await writeBack.pending(for: username)
         library.setLocallyDigitized(Set(pendingWriteBacks.map(\.instanceId)))
     }
 

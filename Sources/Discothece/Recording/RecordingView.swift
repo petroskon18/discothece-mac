@@ -371,7 +371,9 @@ private struct ReviewPanel: View {
                     .foregroundStyle(.red)
             }
             if take.interrupted {
-                Label("The input went away during this take. It's kept, but you'll probably want to record the side again.",
+                Label(recording.session.takes.contains { $0.sideId == take.sideId && $0.id != take.id && !$0.interrupted }
+                      ? "The input went away during this take. Your earlier recording of this side is kept: discard this take to go back to it, or record the side again."
+                      : "The input went away during this take. It's kept, but you'll probably want to record the side again.",
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.accentText)
             }

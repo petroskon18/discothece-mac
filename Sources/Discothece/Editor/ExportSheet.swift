@@ -59,11 +59,13 @@ struct ExportSheet: View {
     private var summary: some View {
         let options = RecordingModel.exportOptions()
         if let plan {
+            let name = Exporter.albumName(baseName: plan.baseName, instanceId: recording.session.instanceId,
+                                          in: options.outputFolder)
             VStack(alignment: .leading, spacing: 10) {
-                fileRow(name: plan.baseName + ".m4b",
+                fileRow(name: name + ".m4b",
                         detail: String(localized: "iPod copy · AAC 256 kbps · about \(megabytes(256_000 / 8 * plan.duration))"))
                 if options.makeMaster {
-                    fileRow(name: plan.baseName + ".m4a",
+                    fileRow(name: name + ".m4a",
                             detail: String(localized: "Lossless master · ALAC \(rateText(plan.sampleRate)) · about \(megabytes(plan.sampleRate * 2 * 3 * 0.75 * plan.duration))"))
                 }
                 fileRow(name: "cover.jpg, session.json", detail: String(localized: "Artwork, and everything a re-export needs"))
@@ -71,7 +73,7 @@ struct ExportSheet: View {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 GridRow {
                     Text("Folder").foregroundStyle(Theme.inkSoft)
-                    Text((options.outputFolder.appendingPathComponent(plan.baseName).path as NSString).abbreviatingWithTildeInPath)
+                    Text((options.outputFolder.appendingPathComponent(name).path as NSString).abbreviatingWithTildeInPath)
                         .font(Theme.mono(12)).lineLimit(1).truncationMode(.middle)
                 }
                 GridRow {
@@ -80,7 +82,7 @@ struct ExportSheet: View {
                         .font(Theme.mono(12))
                 }
             }
-            notes(plan: plan, options: options)
+            notes(plan: plan, options: options, folder: options.outputFolder.appendingPathComponent(name), name: name)
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
@@ -99,8 +101,12 @@ struct ExportSheet: View {
     }
 
     @ViewBuilder
-    private func notes(plan: ExportPlan, options: ExportOptions) -> some View {
+    private func notes(plan: ExportPlan, options: ExportOptions, folder: URL, name: String) -> some View {
         let items: [String] = [
+            !options.makeMaster && Self.exists(folder, name, "m4a")
+                ? String(localized: "The lossless master from an earlier export stays in the folder, but it won't have these track marks. Turn on “Lossless master” in Settings to replace it.") : nil,
+            !options.writeCueSheet && Self.exists(folder, name, "cue")
+                ? String(localized: "The cue sheet from an earlier export will be moved to the Trash.") : nil,
             tools == nil ? String(localized: "FFmpeg wasn't found: see Settings → FFmpeg.") : nil,
             tools.map { $0.isUsable } == false ? String(localized: "This FFmpeg is missing ffprobe, ALAC or the loudness filters.") : nil,
             tools.map { !$0.hasAudioToolboxAAC } == true
@@ -116,6 +122,10 @@ struct ExportSheet: View {
             .font(.callout)
             .foregroundStyle(Theme.accentText)
         }
+    }
+
+    private static func exists(_ folder: URL, _ name: String, _ ext: String) -> Bool {
+        FileManager.default.fileExists(atPath: folder.appendingPathComponent(name + "." + ext).path)
     }
 
     private func fileRow(name: String, detail: String) -> some View {
@@ -166,6 +176,10 @@ struct ExportSheet: View {
                 }
                 if let cue = record.cue {
                     Label("\(cue.lastPathComponent) (for Rockbox, untested)", systemImage: "checkmark.circle.fill")
+                }
+                ForEach(record.movedToTrash ?? [], id: \.self) { file in
+                    Label("\(file.lastPathComponent) from an earlier export, moved to the Trash", systemImage: "trash")
+                        .foregroundStyle(Theme.inkSoft)
                 }
             }
             .foregroundStyle(Theme.ink)

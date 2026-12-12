@@ -41,6 +41,8 @@ public struct ExportRecord: Codable, Sendable, Equatable {
     public var ipod: URL
     /// The Rockbox cue sheet, when one was written.
     public var cue: URL? = nil
+    /// Files of an earlier export that this one moved to the Trash (an old cue sheet).
+    public var movedToTrash: [URL]? = nil
     public var chapters: [AlbumChapter]
     public var duration: Double
     public var gainDB: Double
@@ -97,7 +99,8 @@ public struct Exporter: Sendable {
         if options.makeMaster, !tools.hasALAC { throw ExportError.toolsMissing("no ALAC encoder") }
 
         let fm = FileManager.default
-        let folder = options.outputFolder.appendingPathComponent(plan.baseName, isDirectory: true)
+        let name = Self.albumName(baseName: plan.baseName, instanceId: session.instanceId, in: options.outputFolder)
+        let folder = options.outputFolder.appendingPathComponent(name, isDirectory: true)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let work = folder.appendingPathComponent(".discothece-export-\(UUID().uuidString.prefix(8))", isDirectory: true)
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
@@ -155,11 +158,11 @@ public struct Exporter: Sendable {
 
         // 6. Move into place.
         progress(ExportProgress(step: .saving, fraction: 0))
-        let ipod = folder.appendingPathComponent(plan.baseName + ".m4b")
+        let ipod = folder.appendingPathComponent(name + ".m4b")
         try Self.replace(ipod, with: ipodTemp)
         var master: URL?
         if let masterTemp {
-            master = folder.appendingPathComponent(plan.baseName + ".m4a")
+            master = folder.appendingPathComponent(name + ".m4a")
             try Self.replace(master!, with: masterTemp)
         }
         if let coverFile { try Self.replace(folder.appendingPathComponent("cover.jpg"), with: coverFile) }
@@ -169,14 +172,24 @@ public struct Exporter: Sendable {
             // UTF-8 with a byte-order mark, which Rockbox needs to read non-ASCII titles.
             try Data(([0xEF, 0xBB, 0xBF] as [UInt8]) + Array(plan.cueSheet(audioFileName: ipod.lastPathComponent).utf8))
                 .write(to: cueTemp)
-            cue = folder.appendingPathComponent(plan.baseName + ".cue")
+            cue = folder.appendingPathComponent(name + ".cue")
             try Self.replace(cue!, with: cueTemp)
+        }
+
+        // A cue sheet from an earlier export points at this .m4b with the old track times, so it
+        // goes to the Trash (recoverable there). An older lossless master is kept on purpose.
+        var trashed: [URL] = []
+        let staleCue = folder.appendingPathComponent(name + ".cue")
+        if !options.writeCueSheet, fm.fileExists(atPath: staleCue.path),
+           (try? fm.trashItem(at: staleCue, resultingItemURL: nil)) != nil {
+            trashed.append(staleCue)
         }
 
         var record = ExportRecord(exportedAt: Date(), folder: folder, master: master, ipod: ipod, chapters: plan.chapters,
                                   duration: plan.duration, gainDB: gain, measuredLUFS: loudness.integratedLUFS,
                                   encoder: tools.hasAudioToolboxAAC ? "aac_at" : "aac (PNS off)")
         record.cue = cue
+        record.movedToTrash = trashed.isEmpty ? nil : trashed
         // Everything a re-export needs, next to the files.
         let sidecar = ExportSidecar(session: session, plan: plan, export: record, options: SidecarOptions(options))
         let encoder = JSONEncoder()
@@ -230,6 +243,22 @@ public struct Exporter: Sendable {
         progress(ExportProgress(step: .saving, fraction: 1))
         return RegeneratedCopy(ipod: ipod, gainDB: gain, measuredLUFS: loudness.integratedLUFS,
                                chapters: probe.albumChapters.count)
+    }
+
+    /// The album folder's name for this copy: the plain "Artist - Album (Year)", unless that folder
+    /// already holds another copy's export (two copies, or two pressings with the same name); then
+    /// the copy's Discogs instance id is added, so neither export overwrites the other.
+    public static func albumName(baseName: String, instanceId: Int, in outputFolder: URL) -> String {
+        let plain = outputFolder.appendingPathComponent(baseName, isDirectory: true)
+        if let owner = exportedInstance(in: plain), owner != instanceId { return "\(baseName) [\(instanceId)]" }
+        return baseName
+    }
+
+    /// Which collection copy the export in `folder` belongs to, from its `session.json`.
+    static func exportedInstance(in folder: URL) -> Int? {
+        struct Owner: Decodable { var discogsInstanceId: Int }
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("session.json")) else { return nil }
+        return (try? JSONDecoder().decode(Owner.self, from: data))?.discogsInstanceId
     }
 
     /// Atomic replace: the old file stays until the new one is complete.

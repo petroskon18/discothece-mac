@@ -89,6 +89,50 @@ import Testing
         #expect(await q.pending.map(\.value) == ["2026-12-11"])
     }
 
+    @Test func aReExportDuringARequestIsNotLost() async throws {
+        let (q, file) = queue()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await q.enqueue(job)
+        // While the first date is out, a re-export queues a newer one for the same copy.
+        let later = WriteBackJob(instanceId: 7, releaseId: 42, title: "Ride Lonesome", value: "2026-12-11",
+                                 createdAt: Date(timeIntervalSince1970: 5_000))
+        try await q.enqueue(later)
+        await q.apply(.written(job))
+        #expect(await q.pending == [later])
+        var failed = job
+        failed.attempts = 1
+        await q.apply(.deferred(failed))
+        #expect(await q.pending == [later])
+    }
+
+    @Test func aMissingFieldOnAnExistingCopyIsKept() async throws {
+        let (q, file) = queue()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await q.enqueue(job)
+        let stub = StubURLProtocol.make([
+            .init(status: 200, body: #"{"releases": [{"instance_id": 7, "folder_id": 33}]}"#),
+            .init(status: 404, body: #"{"message": "The requested resource was not found."}"#),
+        ])
+        let outcomes = await q.process(client: client(stub), username: "someone", fieldId: 5, now: Date())
+        guard case let .fieldNotFound(j) = outcomes.first else { Issue.record("not kept"); return }
+        #expect(j.attempts == 1)
+        #expect(await q.pending.count == 1)
+    }
+
+    @Test func anotherAccountsJobsWait() async throws {
+        let (q, file) = queue()
+        defer { try? FileManager.default.removeItem(at: file) }
+        var theirs = job
+        theirs.username = "Someone"
+        try await q.enqueue(theirs)
+        let stub = StubURLProtocol.make([])
+        #expect(await q.process(client: client(stub), username: "other", fieldId: 5, now: Date()).isEmpty)
+        #expect(stub.seen.isEmpty)
+        #expect(await q.pending(for: "other").isEmpty)
+        #expect(await q.pending(for: "someone") == [theirs])
+        #expect(await q.pending.count == 1)
+    }
+
     @Test func backoffDoublesUpToAnHour() {
         #expect(WriteBackQueue.backoff(attempts: 1) == 60)
         #expect(WriteBackQueue.backoff(attempts: 3) == 240)

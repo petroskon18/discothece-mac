@@ -242,6 +242,21 @@ func exportSession(rateA: Double = 96_000, rateB: Double = 96_000, framesA: Int6
         #expect(String(decoding: cue.dropFirst(3), as: UTF8.self).contains("FILE \"\(again.ipod.lastPathComponent)\" WAVE"))
     }
 
+    @Test func anotherCopysExportGetsItsOwnFolder() throws {
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("discothece-names-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let name = "Artist - Album (1999)"
+        // Nothing there yet, or a folder without an export: the plain name.
+        #expect(Exporter.albumName(baseName: name, instanceId: 7, in: out) == name)
+        let folder = out.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #expect(Exporter.albumName(baseName: name, instanceId: 7, in: out) == name)
+        // Copy 7 exported there: it keeps the folder, copy 8 gets its own.
+        try Data(#"{"formatVersion": 1, "discogsInstanceId": 7}"#.utf8).write(to: folder.appendingPathComponent("session.json"))
+        #expect(Exporter.albumName(baseName: name, instanceId: 7, in: out) == name)
+        #expect(Exporter.albumName(baseName: name, instanceId: 8, in: out) == "\(name) [8]")
+    }
+
     @Test func cueSheetHasATrackPerChapter() throws {
         let plan = try ExportPlan.make(session: exportSession(), release: DiscogsRelease(
             id: 42, title: "Ride: \"Lonesome\"", year: 1999, artists: [DiscogsArtist(name: "Ελένη (2)")],

@@ -12,11 +12,15 @@ public struct WriteBackJob: Codable, Sendable, Equatable, Identifiable {
     public var attempts: Int
     public var lastError: String?
     public var nextAttempt: Date
+    /// The Discogs account the copy belongs to (nil in queues saved before 1.0.1: any account).
+    public var username: String?
 
     public var id: Int { instanceId }
 
-    public init(instanceId: Int, releaseId: Int, title: String, value: String, createdAt: Date = Date()) {
+    public init(instanceId: Int, releaseId: Int, title: String, value: String, username: String? = nil,
+                createdAt: Date = Date()) {
         self.instanceId = instanceId
+        self.username = username
         self.releaseId = releaseId
         self.title = title
         self.value = value
@@ -33,6 +37,26 @@ public enum WriteBackOutcome: Sendable, Equatable {
     case deferred(WriteBackJob)
     /// Given up: the copy is no longer in the collection.
     case dropped(WriteBackJob, reason: String)
+    /// The copy is there but Discogs didn't find the field id: the field was probably deleted or
+    /// recreated. Kept like `deferred`; the caller should look the field up again.
+    case fieldNotFound(WriteBackJob)
+
+    public var job: WriteBackJob {
+        switch self {
+        case let .written(j), let .deferred(j), let .dropped(j, _), let .fieldNotFound(j): j
+        }
+    }
+}
+
+extension WriteBackJob {
+    /// The same request: a re-export that replaced the job while it was being sent is another one.
+    func isSameRequest(as other: WriteBackJob) -> Bool {
+        instanceId == other.instanceId && createdAt == other.createdAt && value == other.value
+    }
+
+    func belongs(to account: String) -> Bool {
+        username.map { $0.caseInsensitiveCompare(account) == .orderedSame } ?? true
+    }
 }
 
 /// Today as the `Digitized` value: the local calendar date, `YYYY-MM-DD`.
@@ -77,25 +101,36 @@ public actor WriteBackQueue {
         try save()
     }
 
-    /// Sends every due job, one after another (the client's rate limiter paces them).
+    /// Jobs for `username` (and older ones saved without an account).
+    public func pending(for username: String) -> [WriteBackJob] { jobs.filter { $0.belongs(to: username) } }
+
+    /// Sends every due job of `username`, one after another (the client's rate limiter paces them).
     /// `fieldId` nil means the Discogs field doesn't exist yet: jobs wait without counting attempts.
+    /// Jobs of another account wait until that account signs in again.
     public func process(client: DiscogsClient, username: String, fieldId: Int?, now: Date = Date()) async -> [WriteBackOutcome] {
         guard !processing else { return [] }
         processing = true
         defer { processing = false }
         var outcomes: [WriteBackOutcome] = []
-        for job in jobs where job.nextAttempt <= now {
+        for job in jobs where job.nextAttempt <= now && job.belongs(to: username) {
             let outcome = await send(job, client: client, username: username, fieldId: fieldId, now: now)
-            switch outcome {
-            case let .written(j), let .dropped(j, _):
-                jobs.removeAll { $0.instanceId == j.instanceId }
-            case let .deferred(j):
-                if let i = jobs.firstIndex(where: { $0.instanceId == j.instanceId }) { jobs[i] = j }
-            }
+            apply(outcome)
             outcomes.append(outcome)
         }
         try? save()
         return outcomes
+    }
+
+    /// Records what happened to one sent job. The actor takes other calls while a request is out,
+    /// so a re-export may have replaced the job meanwhile: that newer one survives whatever
+    /// happened to the one that was sent.
+    func apply(_ outcome: WriteBackOutcome) {
+        switch outcome {
+        case let .written(j), let .dropped(j, _):
+            jobs.removeAll { $0.isSameRequest(as: j) }
+        case let .deferred(j), let .fieldNotFound(j):
+            if let i = jobs.firstIndex(where: { $0.isSameRequest(as: j) }) { jobs[i] = j }
+        }
     }
 
     func send(_ job: WriteBackJob, client: DiscogsClient, username: String, fieldId: Int?, now: Date) async -> WriteBackOutcome {
@@ -105,17 +140,29 @@ public actor WriteBackQueue {
             job.nextAttempt = now.addingTimeInterval(15 * 60)
             return .deferred(job)
         }
+        let gone = String(localized: "“\(job.title)” is no longer in your Discogs collection.")
         do {
             // Ask where the copy is now: the owner may have moved it since the library was synced.
-            let copies = try await client.instances(username: username, releaseId: job.releaseId)
-            guard let copy = copies.first(where: { $0.instanceId == job.instanceId }) else {
-                return .dropped(job, reason: String(localized: "“\(job.title)” is no longer in your Discogs collection."))
+            let copies: [CollectionInstance]
+            do {
+                copies = try await client.instances(username: username, releaseId: job.releaseId)
+            } catch DiscogsError.http(status: 404, _) {
+                return .dropped(job, reason: gone)
             }
-            try await client.setField(username: username, folderId: copy.folderId, releaseId: job.releaseId,
-                                      instanceId: job.instanceId, fieldId: fieldId, value: job.value)
+            guard let copy = copies.first(where: { $0.instanceId == job.instanceId }) else {
+                return .dropped(job, reason: gone)
+            }
+            do {
+                try await client.setField(username: username, folderId: copy.folderId, releaseId: job.releaseId,
+                                          instanceId: job.instanceId, fieldId: fieldId, value: job.value)
+            } catch DiscogsError.http(status: 404, _) {
+                // The copy exists (just checked), so it's the field that's missing.
+                job.attempts += 1
+                job.lastError = String(localized: "Discogs didn't find the “Digitized” field. It may have been deleted or recreated.")
+                job.nextAttempt = now.addingTimeInterval(Self.backoff(attempts: job.attempts))
+                return .fieldNotFound(job)
+            }
             return .written(job)
-        } catch DiscogsError.http(status: 404, _) {
-            return .dropped(job, reason: String(localized: "“\(job.title)” is no longer in your Discogs collection."))
         } catch {
             job.attempts += 1
             job.lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

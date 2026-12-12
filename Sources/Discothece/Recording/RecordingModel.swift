@@ -185,7 +185,13 @@ final class RecordingModel {
             phase = .ready
         case let .review(take):
             try? store.discard(take, from: &session)
-            phase = .ready
+            // An earlier complete take of this side counts again: carry on from where the session is.
+            if session.take(for: take.sideId).map({ !$0.interrupted }) == true {
+                side = session.nextSide
+                phase = side == nil ? .finished : .ready
+            } else {
+                phase = .ready
+            }
         default:
             break
         }
@@ -206,8 +212,9 @@ final class RecordingModel {
     /// After reviewing a take: on to the next side, or done.
     func next() {
         message = nil
-        // A side recorded again: the new take replaces the older ones.
-        if case let .review(take) = phase {
+        // A side recorded again: a complete new take replaces the older ones. An interrupted one
+        // doesn't: the earlier takes and their marks stay, and discarding the fragment brings them back.
+        if case let .review(take) = phase, !take.interrupted {
             for old in session.takes where old.sideId == take.sideId && old.id != take.id {
                 try? store.discard(old, from: &session)
             }

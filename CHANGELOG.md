@@ -2,6 +2,17 @@
 
 All notable changes to this project are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+
+- Recording a side again no longer deletes the earlier take when the input drops out mid-side. Discard the interrupted take to go back to the earlier one.
+- Two copies of a record (or two pressings with the same name) export to separate folders instead of overwriting each other.
+- A cue sheet left by an earlier export is moved to the Trash when the new export doesn't make one, so it can't point at the wrong track times.
+- A Digitized date queued while an earlier one was being sent is no longer lost.
+- If Discogs can't find the Digitized field, the date waits and the field is looked up again, instead of being dropped as "no longer in your collection".
+- Dates waiting for one Discogs account are kept when another account signs in, instead of being dropped.
+
 ## 1.0.0 — 2026-12-11
 
 First public release.
