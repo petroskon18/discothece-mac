@@ -33,7 +33,7 @@ func drawIcon(in ctx: CGContext) {
     ctx.saveGState()
     ctx.addPath(tilePath)
     ctx.clip()
-    let s: CGFloat = 824 / 88
+    let s: CGFloat = 824 / 68   // the D fills about 82% of the tile
     ctx.translateBy(x: 512, y: 512)
     ctx.scaleBy(x: s, y: -s)
     ctx.translateBy(x: -56, y: -54)

@@ -4,6 +4,10 @@ All notable changes to this project are listed here. Versions follow [Semantic V
 
 ## Unreleased
 
+### Changed
+
+- The D in the app icon is bigger: it now fills most of the tile, so it reads better in the Dock and Finder.
+
 ### Fixed
 
 - Recording a side again no longer deletes the earlier take when the input drops out mid-side. Discard the interrupted take to go back to the earlier one.
